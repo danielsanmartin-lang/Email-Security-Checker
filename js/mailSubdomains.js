@@ -9,8 +9,77 @@
 // Los certificados públicos dicen qué subdominios existen sin tocar ningún servidor del
 // dominio auditado. Informa, no puntúa.
 import { isSameOrSubdomain } from './utils.js';
-import { parseDMARC } from './parsers.js';
+import { parseDMARC, parseSPF } from './parsers.js';
 import { evaluateDmarc } from './dmarc.js';
+import { identifySPFService } from './analyzer.js';
+
+export const TAKEOVER_PATTERNS = [
+    { pattern: /\.github\.io$/i, provider: 'GitHub Pages' },
+    { pattern: /\.(?:herokuapp\.com|herokudns\.com)$/i, provider: 'Heroku' },
+    { pattern: /\.s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com$/i, provider: 'Amazon S3' },
+    { pattern: /\.(?:azurewebsites\.net|cloudapp\.azure\.com|trafficmanager\.net)$/i, provider: 'Microsoft Azure' },
+    { pattern: /\.myshopify\.com$/i, provider: 'Shopify' },
+    { pattern: /\.zendesk\.com$/i, provider: 'Zendesk' },
+    { pattern: /\.fastly\.net$/i, provider: 'Fastly' },
+    { pattern: /\.ghost\.io$/i, provider: 'Ghost' },
+    { pattern: /\.pantheonsite\.io$/i, provider: 'Pantheon' },
+    { pattern: /\.surge\.sh$/i, provider: 'Surge.sh' },
+    { pattern: /\.bitbucket\.io$/i, provider: 'Bitbucket' },
+    { pattern: /\.unbouncepages\.com$/i, provider: 'Unbounce' },
+    { pattern: /\.wordpress\.com$/i, provider: 'WordPress' },
+    { pattern: /\.wixdns\.net$/i, provider: 'Wix' },
+    { pattern: /\.squarespace\.com$/i, provider: 'Squarespace' },
+    { pattern: /\.netlify\.(?:app|com)$/i, provider: 'Netlify' },
+    { pattern: /\.pages\.dev$/i, provider: 'Cloudflare Pages' },
+    { pattern: /\.(?:vercel\.app|now\.sh)$/i, provider: 'Vercel' },
+    { pattern: /\.createsend\.com$/i, provider: 'Campaign Monitor' },
+    { pattern: /\.mailgun\.org$/i, provider: 'Mailgun' },
+    { pattern: /\.sendgrid\.net$/i, provider: 'SendGrid' },
+    { pattern: /\.hubspot\.net$/i, provider: 'HubSpot' }
+];
+
+/**
+ * Evalúa si un CNAME de subdominio es colgante (NXDOMAIN en destino) o apunta a un proveedor SaaS típico de Subdomain Takeover.
+ * @param {string|null} cname
+ * @param {boolean} [cnameNxdomain]
+ * @returns {{ cname: string|null, danglingCname: boolean, takeoverProvider: string|null }}
+ */
+export function detectTakeover(cname, cnameNxdomain = false) {
+    if (!cname) return { cname: null, danglingCname: false, takeoverProvider: null };
+    const clean = String(cname).trim().toLowerCase().replace(/\.$/, '');
+    const hit = TAKEOVER_PATTERNS.find(entry => entry.pattern.test(clean));
+    return {
+        cname: clean,
+        danglingCname: Boolean(cnameNxdomain),
+        takeoverProvider: hit ? hit.provider : null
+    };
+}
+
+/**
+ * Resume los servicios remitentes (includes conocidos) y el calificador `all` de un SPF de subdominio.
+ * @param {string|null} spf
+ * @returns {{ services: string[], qualifier: string|null }}
+ */
+export function summarizeSubdomainSpf(spf) {
+    if (!spf) return { services: [], qualifier: null };
+    const tokens = String(spf).trim().split(/\s+/).filter(Boolean);
+    const parsed = parseSPF(spf);
+    const services = [];
+    const seen = new Set();
+    for (const item of parsed) {
+        if ((item.type === 'include' || item.type === 'redirect') && item.value) {
+            const id = identifySPFService(item.value);
+            const label = id && id.name ? id.name : item.value;
+            if (!seen.has(label)) {
+                seen.add(label);
+                services.push(label);
+            }
+        }
+    }
+    const allToken = tokens.find(t => /^[+\-~?]?all$/i.test(t));
+    const qualifier = allToken ? allToken.toLowerCase() : null;
+    return { services, qualifier };
+}
 
 // Primeras etiquetas que suelen usarse para ENVIAR correo (boletines, notificaciones,
 // rebotes de plataformas de marketing). Se consultan primero.
@@ -60,12 +129,21 @@ export function selectMailSubdomains(names, domain, max = MAX_MAIL_SUBDOMAINS) {
  * @returns {{ name, sends: boolean, receives: boolean, spf: string|null, policy: string,
  *   inherited: boolean, spoofable: boolean|null }}
  */
-export function classifyMailSubdomain(name, { spf = null, mx = [], dmarc = null, dmarcUnavailable = false } = {}) {
+export function classifyMailSubdomain(name, { spf = null, mx = [], dmarc = null, dmarcUnavailable = false, cname = null, cnameNxdomain = false } = {}) {
     // `v=spf1 -all` (o sin mecanismos) declara que NO envía: no cuenta como remitente.
     const sends = !!spf && !/^v=spf1(\s+-all)?\s*$/i.test(spf.trim());
     const receives = (mx || []).length > 0;
+    const takeover = detectTakeover(cname, cnameNxdomain);
+    const spfSummary = summarizeSubdomainSpf(spf);
+    const extra = {
+        cname: takeover.cname,
+        danglingCname: takeover.danglingCname,
+        takeoverProvider: takeover.takeoverProvider,
+        spfServices: spfSummary.services,
+        spfQualifier: spfSummary.qualifier
+    };
     if (dmarcUnavailable) {
-        return { name, sends, receives, spf: spf || null, policy: 'unknown', inherited: false, spoofable: null };
+        return { name, sends, receives, spf: spf || null, policy: 'unknown', inherited: false, spoofable: null, ...extra };
     }
     let policy = 'none';
     let enforced = false;
@@ -83,6 +161,7 @@ export function classifyMailSubdomain(name, { spf = null, mx = [], dmarc = null,
         spf: spf || null,
         policy,
         inherited: !!(dmarc && dmarc.inherited),
-        spoofable: !enforced
+        spoofable: !enforced,
+        ...extra
     };
 }

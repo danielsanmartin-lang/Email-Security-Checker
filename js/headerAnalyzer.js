@@ -72,9 +72,133 @@ export const HEADER_FINGERPRINTS = {
     },
     hoxhunt: {
         displayName: 'Hoxhunt',
-        weight: 0.9,
-        headerPatterns: [],
+        weight: 0.92,
+        headerPatterns: [
+            { header: 'x-hoxhunt-token', contains: '' },
+        ],
         textPatterns: ['hoxhunt.com'],
+    },
+    sosafe: {
+        displayName: 'SoSafe',
+        weight: 0.9,
+        headerPatterns: [
+            { header: 'return-path', contains: 'sosafe-awareness.com' },
+            { header: 'from', contains: 'sosafe-awareness.com' },
+        ],
+        textPatterns: ['sosafe-awareness.com', 'sosafe.de'],
+    },
+    riotMantra: {
+        displayName: 'Riot / Mantra',
+        weight: 0.9,
+        headerPatterns: [
+            { header: 'return-path', contains: 'tryriot.com' },
+            { header: 'return-path', contains: 'yourmantra.com' },
+        ],
+        textPatterns: ['tryriot.com', 'yourmantra.com'],
+    },
+    cybsafe: {
+        displayName: 'CybSafe',
+        weight: 0.92,
+        headerPatterns: [
+            { header: 'cs-unique-ref', contains: '' },
+            { header: 'message-id', contains: '@app.cybsafe.com' },
+        ],
+        textPatterns: ['cybsafe.com', 'cs-mail-sender.com', 'cs-portalintranet.com'],
+    },
+    bullphishId: {
+        displayName: 'BullPhish ID (Kaseya)',
+        weight: 0.9,
+        headerPatterns: [
+            { header: 'x-mailer', contains: 'bullphish' },
+        ],
+        textPatterns: ['bullphishid.com', 'bpidtr.com', 'service-noreply.info'],
+    },
+    safeTitan: {
+        displayName: 'SafeTitan (TitanHQ / ex-CyberRiskAware)',
+        weight: 0.88,
+        headerPatterns: [
+            { header: 'return-path', contains: 'cyberriskaware.com' },
+            { header: 'return-path', contains: 'safetitan.com' },
+        ],
+        textPatterns: ['safetitan.com', 'cyberriskaware.com'],
+    },
+    cultureAi: {
+        displayName: 'CultureAI',
+        weight: 0.88,
+        headerPatterns: [],
+        textPatterns: ['cultureai.io', 'culture.ai', 'cai-mta'],
+    },
+    outthink: {
+        displayName: 'OutThink',
+        weight: 0.88,
+        headerPatterns: [],
+        textPatterns: ['outthink.io'],
+    },
+    caniphish: {
+        displayName: 'CanIPhish',
+        weight: 0.88,
+        headerPatterns: [],
+        textPatterns: ['caniphish.com'],
+    },
+    mimecastAwareness: {
+        displayName: 'Mimecast Awareness Training (ATA)',
+        weight: 0.85,
+        headerPatterns: [],
+        textPatterns: ['awareness-training.mimecast', 'ata.mimecast'],
+    },
+    terranovaFortra: {
+        displayName: 'Terranova Security (Fortra)',
+        weight: 0.85,
+        headerPatterns: [],
+        textPatterns: ['terranovasecurity.com', 'phishing-simulation.com'],
+    },
+    ninjio: {
+        displayName: 'NINJIO',
+        weight: 0.85,
+        headerPatterns: [],
+        textPatterns: ['ninjio.com', 'ninjiophish.com'],
+    },
+    curricula: {
+        displayName: 'Curricula (Huntress SAT)',
+        weight: 0.85,
+        headerPatterns: [],
+        textPatterns: ['curricula.com', 'curriculaphishing.com'],
+    },
+    keepnetLabs: {
+        displayName: 'Keepnet Labs',
+        weight: 0.85,
+        headerPatterns: [],
+        textPatterns: ['keepnetlabs.com'],
+    },
+    cybeready: {
+        displayName: 'CybeReady',
+        weight: 0.85,
+        headerPatterns: [],
+        textPatterns: ['cybeready.com'],
+    },
+    phishedIo: {
+        displayName: 'Phished.io',
+        weight: 0.85,
+        headerPatterns: [],
+        textPatterns: ['phished.io'],
+    },
+    metacompliance: {
+        displayName: 'MetaCompliance',
+        weight: 0.85,
+        headerPatterns: [],
+        textPatterns: ['metacompliance.com'],
+    },
+    usecure: {
+        displayName: 'usecure',
+        weight: 0.85,
+        headerPatterns: [],
+        textPatterns: ['usecure.io'],
+    },
+    infosecIq: {
+        displayName: 'Infosec IQ (Infosec Institute)',
+        weight: 0.85,
+        headerPatterns: [],
+        textPatterns: ['infoseciq.com', 'infosecinstitute.com'],
     },
     barracudaAwareness: {
         displayName: 'Barracuda / PhishLine',

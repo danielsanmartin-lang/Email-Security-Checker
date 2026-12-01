@@ -31,15 +31,36 @@ const HOMOGLYPHS = [
     ['m', 'rn'], ['rn', 'm'], ['w', 'vv'], ['vv', 'w'], ['d', 'cl'], ['cl', 'd']
 ];
 
+// Teclas adyacentes en teclado QWERTY (typosquatting común al teclear).
+const KEYBOARD_NEIGHBORS = {
+    a: 'qs', b: 'vn', c: 'xv', d: 'sf', e: 'wr', f: 'dg', g: 'fh',
+    i: 'uo', k: 'jl', l: 'k', m: 'n', n: 'bm', o: 'ip', p: 'o',
+    r: 'et', s: 'ad', t: 'ry', u: 'yi', v: 'cb', w: 'qe'
+};
+
+// Afijos típicos de suplantación BEC / facturación / soporte.
+const BEC_AFFIXES = ['mail', 'corp', 'pay', 'sec'];
+
+// Confusables Unicode (cirílico visualmente idéntico al latino) convertibles a Punycode RFC 5890.
+const IDN_CONFUSABLES = [
+    ['a', '\u0430'],
+    ['e', '\u0435'],
+    ['o', '\u043e'],
+    ['p', '\u0440'],
+    ['c', '\u0441'],
+    ['x', '\u0445'],
+    ['i', '\u0456']
+];
+
 const LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const isValidLabel = (label) => LABEL_RE.test(label) && !label.includes('--');
+const isValidLabel = (label) => LABEL_RE.test(label) && (!label.includes('--') || label.startsWith('xn--'));
 
 /**
  * Variantes del dominio registrable, por orden de prioridad (las más usadas en fraude
  * primero), sin repetir, sin el original y como mucho `max`.
  * @returns {Array<{domain: string, technique: string}>}
  */
-export function generateLookalikes(domain, { max = 80 } = {}) {
+export function generateLookalikes(domain, { max = 100 } = {}) {
     const root = extractRootDomain(String(domain || '').toLowerCase().replace(/\.$/, ''));
     const dot = root.indexOf('.');
     if (dot <= 0) return [];
@@ -85,6 +106,36 @@ export function generateLookalikes(domain, { max = 80 } = {}) {
     for (let i = 0; i < label.length; i++) push(label.slice(0, i + 1) + label[i] + label.slice(i + 1), suffix, 'repetition');
     // 7. Un guion en medio: acme → ac-me
     for (let i = 1; i < label.length; i++) push(`${label.slice(0, i)}-${label.slice(i)}`, suffix, 'hyphenation');
+    // 8. Afijos BEC y plural: acme-mail.com, acme-pay.com, secure-acme.com, acmes.com
+    if (!label.endsWith('s')) push(`${label}s`, suffix, 'affix');
+    for (const w of BEC_AFFIXES) {
+        push(`${label}-${w}`, suffix, 'affix');
+    }
+    push(`secure-${label}`, suffix, 'affix');
+    // 9. Proximidad de teclado QWERTY: acme → acnw
+    for (let i = 0; i < label.length; i++) {
+        const adj = KEYBOARD_NEIGHBORS[label[i]];
+        if (!adj) continue;
+        for (const ch of adj) {
+            push(label.slice(0, i) + ch + label.slice(i + 1), suffix, 'keyboard');
+        }
+    }
+    // 10. Homoglifos IDN (cirílico → Punycode xn--): una sustitución visual por variante.
+    for (const [ascii, unicode] of IDN_CONFUSABLES) {
+        const idx = label.indexOf(ascii);
+        if (idx === -1) continue;
+        const spoofedLabel = label.slice(0, idx) + unicode + label.slice(idx + 1);
+        try {
+            const punyHost = new URL(`https://${spoofedLabel}.${suffix}`).hostname;
+            const punyDot = punyHost.indexOf('.');
+            if (punyDot > 0) {
+                const punyLabel = punyHost.slice(0, punyDot);
+                if (punyLabel.startsWith('xn--')) push(punyLabel, suffix, 'idn_homoglyph');
+            }
+        } catch {
+            // Ignora etiquetas inválidas para Punycode
+        }
+    }
 
     return out.slice(0, max);
 }
@@ -248,7 +299,7 @@ export function assessLookalikeRisk(f) {
         reasons.push(senders.length ? { key: 'sends', what: senders[0] }
             : { key: f.spf === undefined ? 'spf_unknown' : f.spf ? 'no_send' : 'no_spf' });
     }
-    const homoglyph = f.technique === 'homoglyph' && canSend;
+    const homoglyph = (f.technique === 'homoglyph' || f.technique === 'idn_homoglyph') && canSend;
     if (homoglyph) reasons.push({ key: 'homoglyph' });
     if (age && age.status === 'old') reasons.push({ key: 'old', registered: age.registered });
     else if (age && age.status === 'unknown') reasons.push({ key: 'age_unknown' });

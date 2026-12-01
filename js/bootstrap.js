@@ -308,22 +308,91 @@ export function init() {
     // Google Docs escribe en el portapapeles en el mismo clic (Safari no deja hacerlo
     // después de una espera), con el informe como promesa. Word y PDF pueden esperar a
     // que el módulo del informe termine de descargarse.
+    const notifyPendingExport = () => {
+        const note = document.getElementById('export-pending-note');
+        if (!note) return;
+        note.hidden = !state.pendingBackground;
+    };
+
     const googleBtn = document.getElementById('export-google-btn');
     if (googleBtn) {
         googleBtn.addEventListener('click', () => {
             if (!state.currentDomain || !state.currentResult) return;
+            notifyPendingExport();
             const report = loadExport().then(m => m.generateReportHTML());
             report.catch(reloadOnce);
             copyReportToDocs(report, state.currentDomain);
         }, opts);
     }
-    const exportWith = (name) => () => loadExport().then(m => m[name]()).catch(reloadOnce);
+    const exportWith = (name) => () => {
+        notifyPendingExport();
+        return loadExport().then(m => m[name]()).catch(reloadOnce);
+    };
 
     const fileBtn = document.getElementById('export-file-btn');
     if (fileBtn) fileBtn.addEventListener('click', exportWith('exportToFile'), opts);
 
     const pdfBtn = document.getElementById('export-pdf-btn');
     if (pdfBtn) pdfBtn.addEventListener('click', exportWith('exportToPDF'), opts);
+
+    const mdBtn = document.getElementById('export-md-btn');
+    if (mdBtn) mdBtn.addEventListener('click', exportWith('exportToMarkdown'), opts);
+
+    // Acciones delegadas dentro de resultados: auditar subdominio/lookalike, copiar
+    // registros DNS y saltar desde un hallazgo del scorecard al panel correspondiente.
+    const activatePanelScroll = (panelId) => {
+        const target = panelId && document.getElementById(panelId);
+        if (!target) return;
+        target.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        target.classList.remove('panel--highlight');
+        void target.offsetWidth;
+        target.classList.add('panel--highlight');
+        setTimeout(() => target.classList.remove('panel--highlight'), 1400);
+    };
+
+    document.addEventListener('click', (e) => {
+        const auditBtn = e.target.closest('[data-audit-domain]');
+        if (auditBtn) {
+            const dom = normalizeDomain(auditBtn.getAttribute('data-audit-domain'));
+            if (dom && input) {
+                input.value = dom;
+                form.dispatchEvent(new Event('submit'));
+                window.scrollTo?.({ top: 0, behavior: 'smooth' });
+            }
+            return;
+        }
+        const copyBtn = e.target.closest('[data-copy-target], [data-copy-dkim]');
+        if (copyBtn && state.currentResult) {
+            const target = copyBtn.getAttribute('data-copy-target');
+            let text = '';
+            if (target === 'spf') text = state.currentResult.spfRaw || '';
+            else if (target === 'dmarc') text = state.currentResult.dmarcRaw || '';
+            else if (copyBtn.hasAttribute('data-copy-dkim')) {
+                const idx = Number(copyBtn.getAttribute('data-copy-dkim'));
+                text = state.currentResult.dkimRecords?.records?.[idx]?.record || '';
+            }
+            if (text && navigator.clipboard?.writeText) {
+                navigator.clipboard.writeText(text).catch(() => {});
+            }
+            const t = translations[getLanguage()];
+            const orig = copyBtn.textContent;
+            copyBtn.textContent = (t && t.copied_btn) || '✓';
+            setTimeout(() => { copyBtn.textContent = (t && t.copy_btn) || orig; }, 1400);
+            return;
+        }
+        const jumpEl = e.target.closest('[data-scroll-panel]');
+        if (jumpEl) {
+            activatePanelScroll(jumpEl.getAttribute('data-scroll-panel'));
+        }
+    }, opts);
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const jumpEl = e.target.closest('[data-scroll-panel]');
+        if (!jumpEl) return;
+        e.preventDefault();
+        activatePanelScroll(jumpEl.getAttribute('data-scroll-panel'));
+    }, opts);
 
     // Visor de informes agregados DMARC (RUA): colapsado, es una herramienta aparte
     // del análisis DNS y no todo el mundo tiene un informe a mano.
@@ -394,6 +463,14 @@ export function init() {
             settingsModal.classList.remove('hidden');
             resolverSel.focus();
         }, opts);
+        const toolsHintBtn = document.getElementById('open-tools-settings-btn');
+        if (toolsHintBtn) {
+            toolsHintBtn.addEventListener('click', () => {
+                loadIntoForm();
+                settingsModal.classList.remove('hidden');
+                resolverSel.focus();
+            }, opts);
+        }
         closeBtn.addEventListener('click', close, opts);
         overlay.addEventListener('click', close, opts);
         resolverSel.addEventListener('change', syncCustomVisibility, opts);

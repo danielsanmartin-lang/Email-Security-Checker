@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseSPF, parseDMARC, parseMTASTSPolicy, validateMTASTSPolicy, extractTxtValue, analyzeDKIMRecord, parseMaxAge, validateTlsRptRua, checkMtaStsMxCoverage, isDnssecValidated } from './parsers.js';
+import { parseSPF, parseDMARC, parseMTASTSPolicy, validateMTASTSPolicy, extractTxtValue, analyzeDKIMRecord, parseMaxAge, validateTlsRptRua, checkMtaStsMxCoverage, isDnssecValidated, parseTLSARecord } from './parsers.js';
 
 // Claves públicas RSA reales (SPKI DER en base64 = valor del tag p= de un registro DKIM)
 const RSA_1024 = 'MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDHKI9Hv9UXFuaCMiUm4ByPZYWK4CySUGGnMLiUksN5v0eN7MlEbY1C3O8tU4yvGMGGrtJ279KC1EJi8twRn1bqVt5TsffmluZ6r5wZUndUHOLUmNubZdcaG8jW0uXy9w2pOJhr8sz+UAvXvthBnok0Ld8NL37wHC7lNePzrMYwGQIDAQAB';
@@ -247,5 +247,32 @@ describe('isDnssecValidated', () => {
         expect(isDnssecValidated({ signed: true, hasDnskey: true, ad: false, validationKnown: false })).toBe(true);
         expect(isDnssecValidated({ signed: false })).toBe(false);
         expect(isDnssecValidated(null)).toBe(false);
+    });
+});
+
+describe('parseTLSARecord', () => {
+    it('decodifica registros TLSA válidos (RFC 6698)', () => {
+        expect(parseTLSARecord('3 1 1 2BB183AF5F22')).toEqual({
+            valid: true,
+            usageCode: 3,
+            selectorCode: 1,
+            matchingCode: 1,
+            usage: 'DANE-EE',
+            selector: 'SPKI',
+            matchingType: 'SHA-256',
+            data: '2bb183af5f22'
+        });
+        expect(parseTLSARecord('2 0 2 ABCDEF')).toMatchObject({
+            valid: true,
+            usage: 'DANE-TA',
+            selector: 'Cert',
+            matchingType: 'SHA-512'
+        });
+    });
+
+    it('marca como malformado o desconocido si los códigos o formato no son válidos', () => {
+        expect(parseTLSARecord('9 1 1 AAAA').valid).toBe(false);
+        expect(parseTLSARecord('no-es-tlsa').valid).toBe(false);
+        expect(parseTLSARecord('').valid).toBe(false);
     });
 });

@@ -298,4 +298,29 @@ describe('flujo completo (jsdom + DoH simulado)', () => {
         await runFlow('acme.test');
         expect(pushState).toHaveBeenCalledTimes(1);
     });
+
+    it('abre ajustes desde el enlace de herramientas y exporta a Markdown desde #export-md-btn', async () => {
+        await runFlow('acme.test');
+        const settingsModal = document.getElementById('settings-modal');
+        document.getElementById('open-tools-settings-btn').click();
+        expect(settingsModal.classList.contains('hidden')).toBe(false);
+
+        const origCreate = URL.createObjectURL;
+        const origRevoke = URL.revokeObjectURL;
+        const createSpy = vi.fn(() => 'blob:md-test');
+        const revokeSpy = vi.fn();
+        URL.createObjectURL = createSpy;
+        URL.revokeObjectURL = revokeSpy;
+        const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+        try {
+            document.getElementById('export-md-btn').click();
+            await waitFor(() => createSpy.mock.calls.length > 0);
+            expect(clickSpy).toHaveBeenCalled();
+            expect(revokeSpy).toHaveBeenCalledWith('blob:md-test');
+        } finally {
+            URL.createObjectURL = origCreate;
+            URL.revokeObjectURL = origRevoke;
+            clickSpy.mockRestore();
+        }
+    });
 });

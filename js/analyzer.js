@@ -1549,6 +1549,21 @@ export function calculateScoreAndFindings(result) {
     if (result.dmarcWalkIncomplete) {
         findings.push({ status: 'info', key: 'finding_dmarc_walk_incomplete' });
     }
+    if (result.mxDetails && typeof result.mxDetails === 'object') {
+        const mxEntries = Object.entries(result.mxDetails);
+        const cnameHosts = mxEntries.filter(([, d]) => d && d.cname).map(([h]) => h);
+        const unresolvedHosts = mxEntries.filter(([, d]) => d && d.unresolved).map(([h]) => h);
+        const privateHosts = mxEntries.filter(([, d]) => d && d.hasPrivateIp).map(([h]) => h);
+        if (cnameHosts.length > 0) {
+            findings.push({ status: 'warning', key: 'finding_mx_cname', replacements: { '{hosts}': cnameHosts.join(', ') } });
+        }
+        if (unresolvedHosts.length > 0) {
+            findings.push({ status: 'warning', key: 'finding_mx_unresolved', replacements: { '{hosts}': unresolvedHosts.join(', ') } });
+        }
+        if (privateHosts.length > 0) {
+            findings.push({ status: 'warning', key: 'finding_mx_private_ip', replacements: { '{hosts}': privateHosts.join(', ') } });
+        }
+    }
 
     // Un dominio que no recibe correo no tiene nada que filtrar ni que proteger en
     // tránsito: el filtrado entrante, MTA-STS, TLS-RPT, DANE y DNSSEC-para-el-MX no le

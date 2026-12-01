@@ -3,10 +3,42 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/)
 y [Versionado Semántico](https://semver.org/lang/es/).
 
-## [Sin publicar]
+## [5.3.0] - 2026-12-01
 
 ### Añadido
 
+- **Análisis DKIM y DANE visible en interfaz e informes:** cada selector DKIM muestra
+  algoritmo (RSA/Ed25519), longitud en bits, estado (`Válida`, `Revocada (p=)`,
+  `Modo prueba (t=y)`, `Clave débil (<1024)`, `RSA 1024 (legado)`, `Clave malformada`) y
+  su destino `CNAME` cuando está delegado; DANE decodifica cada registro TLSA
+  (`parseTLSARecord`, RFC 6698) junto con el estado de validación DNSSEC por servidor MX.
+  Se añade también `selector2` a los selectores comunes DKIM.
+- **Coste por rama, void lookups y macros en el árbol SPF:** cada `include:`/`redirect=`
+  muestra su coste acumulado (`+N`), los mecanismos sin respuesta aparecen marcados como
+  `Void` (con banner resumen cuando existen) y los mecanismos con macros SPF (`%{...}`)
+  se etiquetan como `Macro` en lugar de generar falsos void lookups.
+- **Ampliación de vendors de Awareness y cabeceras (`AWARENESS_DICT_VERSION = 2026-12-01`,
+  `KB_VERSION = 3.3.0`):** firmas enriquecidas para `Hoxhunt` (IPs y `X-Hoxhunt-Token`),
+  `SoSafe` y `Riot / Mantra` (también en el analizador de cabeceras), e incorporación de
+  `CybSafe`, `BullPhish ID`, `SafeTitan (TitanHQ)`, `CultureAI`, `OutThink` y `CanIPhish`,
+  junto con entradas adicionales en `headerAnalyzer.js`.
+- **Exportación a Markdown (`.md`):** botón **Markdown** (`#export-md-btn`) y funciones
+  `generateReportMarkdown()` / `exportToMarkdown()` en el chunk diferido `export.js`, con
+  aviso si la exportación se realiza mientras aún quedan análisis en segundo plano.
+- **Cobertura ampliada de `lookalike.js`:** generación de afijos BEC (`affix`), errores de
+  teclado QWERTY (`keyboard`) y homoglifos IDN en Punycode `xn--` (`idn_homoglyph`),
+  evaluados como riesgo alto si pueden enviar correo autenticado.
+- **Detección de Subdomain Takeover / CNAME colgante y detalle SPF en `mailSubdomains.js`:**
+  comprueba si un CNAME de subdominio apunta a `NXDOMAIN` y reconoce proveedores SaaS
+  habituales (`detectTakeover()`), además de resumir servicios y calificador SPF por
+  subdominio (`summarizeSubdomainSpf()`).
+- **MX enriquecido con IPs, ASN y anomalías RFC 5321:** `getHostNetworkInfo()` muestra IPs
+  resueltas, ASN / proveedor / país en el panel MX e informes, y añade hallazgos
+  informativos si un MX usa `CNAME`, carece de IP o resuelve a IPs privadas/no enrutables.
+- **Pulido de UX:** hallazgos clicables para saltar al panel correspondiente, botones para
+  auditar con un clic dominios parecidos y subdominios, botones para copiar registros
+  SPF/DMARC/DKIM, indicador de tareas en segundo plano y enlace discreto a ajustes desde
+  la búsqueda para descubrir las herramientas avanzadas.
 - **Aviso cuando un parecido es de riesgo alto**, encima de la tabla y en el informe
   (sección y resumen ejecutivo), para cualquier dominio analizado. Explica por qué
   importa: un parecido recién registrado que ya recibe correo suele prepararse pocas
@@ -42,6 +74,10 @@ y [Versionado Semántico](https://semver.org/lang/es/).
   "hoy".
 - **Singulares** en los paneles de dominios parecidos y subdominios con correo: "1
   variante no se pudo resolver", "1 no se pudo consultar", "1 suplantable".
+- `identifyMX` recibe el dominio organizativo (`result.dmarcOrgDomain`) en `mxPanel.js`
+  para evitar marcar MX de subdominios propios como externos no identificados.
+- `_probeVoidLookup` y `getSPFLookupTree` ignoran macros RFC 7208 (`%{...}`) al sondear
+  void lookups.
 
 - **"Filtro de entrada (MX)" nombraba al proveedor deducido del SPF aunque el MX
   apuntara a un gateway.** En salesforce.com, con el MX en Proofpoint y un

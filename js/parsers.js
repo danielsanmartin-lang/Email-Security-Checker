@@ -330,3 +330,60 @@ export function checkMtaStsMxCoverage(policyMx, mxHosts) {
     const unused = patterns.filter(p => !hosts.some(h => matches(p, h)));
     return { uncovered, covered, unused };
 }
+
+const TLSA_USAGE = {
+    0: 'PKIX-TA',
+    1: 'PKIX-EE',
+    2: 'DANE-TA',
+    3: 'DANE-EE'
+};
+const TLSA_SELECTOR = {
+    0: 'Cert',
+    1: 'SPKI'
+};
+const TLSA_MATCHING = {
+    0: 'Full',
+    1: 'SHA-256',
+    2: 'SHA-512'
+};
+
+/**
+ * Decodifica un registro TLSA de DANE (RFC 6698 / RFC 7671): `<usage> <selector> <matching> <hex>`.
+ * Los campos numéricos definen qué parte del certificado TLS se fija (CA vs certificado hoja,
+ * certificado completo vs SPKI, y algoritmo de hash).
+ * @param {string} rawRecord
+ * @returns {{ valid: boolean, usageCode: number|null, selectorCode: number|null, matchingCode: number|null, usage: string|null, selector: string|null, matchingType: string|null, data: string }}
+ */
+export function parseTLSARecord(rawRecord) {
+    const clean = String(rawRecord || '').trim();
+    const match = clean.match(/^(\d+)\s+(\d+)\s+(\d+)\s+([0-9a-fA-F\s]+)$/);
+    if (!match) {
+        return {
+            valid: false,
+            usageCode: null,
+            selectorCode: null,
+            matchingCode: null,
+            usage: null,
+            selector: null,
+            matchingType: null,
+            data: clean
+        };
+    }
+    const usageCode = Number(match[1]);
+    const selectorCode = Number(match[2]);
+    const matchingCode = Number(match[3]);
+    const data = match[4].replace(/\s+/g, '').toLowerCase();
+    const usage = Object.prototype.hasOwnProperty.call(TLSA_USAGE, usageCode) ? TLSA_USAGE[usageCode] : null;
+    const selector = Object.prototype.hasOwnProperty.call(TLSA_SELECTOR, selectorCode) ? TLSA_SELECTOR[selectorCode] : null;
+    const matchingType = Object.prototype.hasOwnProperty.call(TLSA_MATCHING, matchingCode) ? TLSA_MATCHING[matchingCode] : null;
+    return {
+        valid: Boolean(usage && selector && matchingType && data.length > 0),
+        usageCode,
+        selectorCode,
+        matchingCode,
+        usage,
+        selector,
+        matchingType,
+        data
+    };
+}

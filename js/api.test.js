@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { queryDNS, getMX, getDMARC, getDKIM, getSPFLookupTree, checkRBL, getDNSSEC, checkDomainExists, checkDMARCExternalAuth, fetchMTASTSPolicyFile, clearDnsCache, reverseIpForDns, getAutodiscover, getIpIntel, getDkimSelectorChain, discoverDmarcPolicy, isDmarcRecord, isDkimKeyRecord, getMTASTS, getDANE, checkLookalikes, checkMailSubdomains, getEntraTenant } from './api.js';
+import { queryDNS, getMX, getDMARC, getDKIM, getSPFLookupTree, checkRBL, getDNSSEC, checkDomainExists, checkDMARCExternalAuth, fetchMTASTSPolicyFile, clearDnsCache, reverseIpForDns, getAutodiscover, getIpIntel, getDkimSelectorChain, discoverDmarcPolicy, isDmarcRecord, isDkimKeyRecord, getMTASTS, getDANE, checkLookalikes, checkMailSubdomains, getEntraTenant, getHostNetworkInfo, isNonRoutableIp } from './api.js';
 import { saveSettings, resetSettingsCache, DEFAULT_SETTINGS } from './settings.js';
 
 // Mock de fetch que responde con JSON con forma DoH según (name, type) de la query.
@@ -1350,5 +1350,77 @@ describe('checkMailSubdomains', () => {
         const ctrl = new AbortController();
         ctrl.abort();
         await expect(checkMailSubdomains(['a.acme.com'], { signal: ctrl.signal })).rejects.toMatchObject({ code: 'aborted' });
+    });
+
+    it('detecta un CNAME colgante apuntando a NXDOMAIN como takeover aunque no tenga SPF ni MX', async () => {
+        global.fetch = fetchMock((name, type) => {
+            if (type === 'CNAME' && name === 'shop.acme.com') {
+                return { Status: 0, Answer: [{ type: 5, data: 'acme-old.myshopify.com.' }] };
+            }
+            if (type === 'A' && name === 'acme-old.myshopify.com') {
+                return { Status: 3 };
+            }
+            return { Status: 0 };
+        });
+        const r = await checkMailSubdomains(['shop.acme.com']);
+        expect(r.found).toHaveLength(1);
+        expect(r.found[0]).toMatchObject({
+            name: 'shop.acme.com',
+            cname: 'acme-old.myshopify.com',
+            danglingCname: true,
+            takeoverProvider: 'Shopify'
+        });
+    });
+});
+
+describe('macros SPF en el árbol, CNAME en getDKIM y getHostNetworkInfo', () => {
+    beforeEach(() => clearDnsCache());
+    afterEach(() => vi.restoreAllMocks());
+
+    it('marca mecanismos con macros %{...} como macro=true sin consultar DNS ni contarlos como void', async () => {
+        global.fetch = fetchMock((name, type) => {
+            if (type === 'TXT' && name === 'macro.example') {
+                return { Status: 0, Answer: [{ type: 16, data: '"v=spf1 exists:%{i}._spf.macro.example -all"' }] };
+            }
+            throw new Error(`No debería consultar macro literal: ${name}`);
+        });
+        const tree = await getSPFLookupTree('macro.example');
+        expect(tree.children[0]).toMatchObject({ type: 'exists', macro: true });
+        expect(tree.children[0].void).toBeUndefined();
+    });
+
+    it('conserva el destino CNAME en los selectores DKIM delegados', async () => {
+        global.fetch = fetchMock((name, type) => {
+            if (type === 'TXT' && name === 's1._domainkey.acme.com') {
+                return {
+                    Status: 0,
+                    Answer: [
+                        { type: 5, data: 's1.domainkey.u123.wl.sendgrid.net.' },
+                        { type: 16, data: '"v=DKIM1; k=rsa; p=MIGfMA0G"' }
+                    ]
+                };
+            }
+            return { Status: 0 };
+        });
+        const res = await getDKIM('acme.com', 's1');
+        expect(res.records[0].cname).toBe('s1.domainkey.u123.wl.sendgrid.net');
+    });
+
+    it('detecta CNAME en MX, MX sin IP e IPs privadas en getHostNetworkInfo', async () => {
+        expect(isNonRoutableIp('10.0.0.5')).toBe(true);
+        expect(isNonRoutableIp('192.168.1.1')).toBe(true);
+        expect(isNonRoutableIp('93.184.216.34')).toBe(false);
+
+        global.fetch = fetchMock((name, type) => {
+            if (name === 'cname-mx.acme.com' && type === 'A') {
+                return { Status: 0, Answer: [{ type: 5, data: 'target.acme.com.' }, { type: 1, data: '192.168.10.2' }] };
+            }
+            return { Status: 0 };
+        });
+        const info = await getHostNetworkInfo('cname-mx.acme.com');
+        expect(info).toEqual({ ips: ['192.168.10.2'], cname: 'target.acme.com', unresolved: false, hasPrivateIp: true });
+
+        const dead = await getHostNetworkInfo('dead-mx.acme.com');
+        expect(dead.unresolved).toBe(true);
     });
 });

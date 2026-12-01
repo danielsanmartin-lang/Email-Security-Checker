@@ -35,18 +35,27 @@ import {
     lookalikeAgeView,
     lookalikeRiskView,
     lookalikeAlerts,
-    benchmarkText
+    benchmarkText,
+    dkimDetailsView,
+    daneHostView,
+    mxNetworkView
 } from './viewmodel.js';
 import { buildRemediation } from './remediation.js';
 
 // Árbol de lookups SPF en tema claro (para el informe exportado, no la UI oscura).
-function renderSpfTreeLight(tree) {
+function renderSpfTreeLight(tree, t = {}) {
     if (!tree) return '';
     const err = tree.error ? ` <span style="color:#dc2626;">[${escapeHtml(tree.error)}]</span>` : '';
     const kids = (tree.children && tree.children.length)
-        ? `<ul style="margin:2px 0 2px 0; padding-left:18px;">` + tree.children.map(c => c.tree
-            ? `<li><span style="color:#4f46e5; font-weight:600;">${escapeHtml(c.type)}</span>: ${renderSpfTreeLight(c.tree)}</li>`
-            : `<li><span style="color:#4f46e5; font-weight:600;">${escapeHtml(c.type)}</span>: ${escapeHtml(c.target || '')}</li>`).join('') + `</ul>`
+        ? `<ul style="margin:2px 0 2px 0; padding-left:18px;">` + tree.children.map(c => {
+            if (c.tree) {
+                const cost = 1 + (c.tree.lookups || 0);
+                return `<li><span style="color:#4f46e5; font-weight:600;">${escapeHtml(c.type)}</span>: <span style="color:#4f46e5; font-size:11px; font-weight:600;">+${cost}</span> ${renderSpfTreeLight(c.tree, t)}</li>`;
+            }
+            const voidBadge = c.void === true ? ` <span style="background:#fee2e2; color:#dc2626; font-size:10px; font-weight:700; padding:1px 5px; border-radius:4px;">${escapeHtml(t.spf_tree_void_tag || 'VOID')}</span>` : '';
+            const macroBadge = c.macro === true ? ` <span style="background:#e2e8f0; color:#475569; font-size:10px; font-weight:600; padding:1px 5px; border-radius:4px;">${escapeHtml(t.spf_tree_macro_tag || 'MACRO')}</span>` : '';
+            return `<li><span style="color:#4f46e5; font-weight:600;">${escapeHtml(c.type)}</span>: ${escapeHtml(c.target || '')}${voidBadge}${macroBadge}</li>`;
+        }).join('') + `</ul>`
         : '';
     return `<ul style="list-style:none; margin:0; padding-left:0; font-family:monospace; font-size:12px; color:#334155;">`
         + `<li><strong>${escapeHtml(tree.domain)}</strong> <span style="color:#64748b;">(${tree.lookups} lookups)</span>${err}${kids}</li></ul>`;
@@ -343,12 +352,24 @@ export function generateReportHTML() {
         const spoofableCount = ms.found.filter(f => f.spoofable === true).length;
         mailSubSummaryLine = `<li><strong>${t.report_mailsub_label}:</strong> ${spoofableCount}</li>`;
         const fillN = (text, vars) => Object.entries(vars).reduce((acc, [k, v]) => acc.split(`{${k}}`).join(String(v)), String(text));
-        const statusText = (f) => (f.spoofable === null ? t.mailsub_unknown : f.spoofable ? t.mailsub_spoofable : t.mailsub_protected);
+        const statusText = (f) => {
+            const base = f.spoofable === null ? t.mailsub_unknown : f.spoofable ? t.mailsub_spoofable : t.mailsub_protected;
+            if (!f.danglingCname) return base;
+            const tk = f.takeoverProvider ? fillN(t.mailsub_takeover_provider, { provider: f.takeoverProvider }) : t.mailsub_dangling_cname;
+            return `${base} · ${tk}`;
+        };
+        const subDetails = (f) => {
+            const parts = [[f.sends ? t.mailsub_sends : null, f.receives ? t.mailsub_receives : null].filter(Boolean).join(' · ') || '—'];
+            const spfParts = [...(f.spfServices || []), f.spfQualifier || null].filter(Boolean);
+            if (spfParts.length) parts.push(`<br><small style="color:#64748b;font-family:monospace;">SPF: ${escapeHtml(spfParts.join(' · '))}</small>`);
+            if (f.cname) parts.push(`<br><small style="color:${f.danglingCname ? '#dc2626' : '#64748b'};font-family:monospace;">CNAME → ${escapeHtml(f.cname)}${f.takeoverProvider ? ` (${escapeHtml(f.takeoverProvider)})` : ''}</small>`);
+            return parts.join('');
+        };
         const rows = ms.found.map(f => `<tr>
                 <td style="padding: 6px 8px; border: 1px solid #e2e8f0; font-family: monospace;">${escapeHtml(f.name)}</td>
-                <td style="padding: 6px 8px; border: 1px solid #e2e8f0;">${escapeHtml([f.sends ? t.mailsub_sends : null, f.receives ? t.mailsub_receives : null].filter(Boolean).join(' · '))}</td>
+                <td style="padding: 6px 8px; border: 1px solid #e2e8f0;">${subDetails(f)}</td>
                 <td style="padding: 6px 8px; border: 1px solid #e2e8f0; font-family: monospace;">${escapeHtml(f.policy === 'unknown' ? '—' : f.policy)}${f.inherited ? ` <small style="color: #64748b;">(${escapeHtml(t.mailsub_inherited)})</small>` : ''}</td>
-                <td style="padding: 6px 8px; border: 1px solid #e2e8f0; color: ${f.spoofable ? '#b45309' : '#64748b'};">${escapeHtml(statusText(f))}</td>
+                <td style="padding: 6px 8px; border: 1px solid #e2e8f0; color: ${f.danglingCname ? '#dc2626' : f.spoofable ? '#b45309' : '#64748b'};">${escapeHtml(statusText(f))}</td>
             </tr>`).join('');
         mailSubHtml = `<h2 style="color: #1e3a8a; margin-top: 25px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; font-family: sans-serif;">📨 ${t.panel_mail_subdomains_title}</h2>`
             + `<p style="font-family: sans-serif; font-size: 13px; color: #475569; line-height: 1.5;">${escapeHtml(fillN(t.mailsub_intro, { names: ms.ctNames, checked: ms.checked }))}</p>`
@@ -610,13 +631,18 @@ export function generateReportHTML() {
 
     // DANE / TLSA
     const dane = currentResult.daneRecords || {};
-    const daneHosts = Object.keys(dane).filter(h => dane[h] && dane[h].length > 0);
+    const daneHosts = Object.keys(dane).filter(h => Array.isArray(dane[h]) && dane[h].length > 0);
     advDnsHtml += advBox(
         t.adv_dane_title,
         daneHosts.length ? t.adv_dane_configured : t.adv_dane_not_configured,
         daneHosts.length ? '#059669' : '#64748b',
         daneHosts.length
-            ? daneHosts.map(h => advText(`<strong>${escapeHtml(h)}</strong>: ${dane[h].length} TLSA`)).join('')
+            ? daneHosts.map(h => {
+                const info = daneHostView(h, dane[h], currentResult, t);
+                const valText = info.validationText ? ` — <span style="color:${info.validated ? '#059669' : '#d97706'};">${escapeHtml(info.validationText)}</span>` : '';
+                const summaries = info.decoded.map(d => `<code>${escapeHtml(d.summary)}</code>: <code>${escapeHtml(d.raw)}</code>`).join('<br>');
+                return advText(`<strong>${escapeHtml(h)}</strong> (${dane[h].length} TLSA)${valText}<br>${summaries}`);
+            }).join('')
             : advText(t.adv_dane_none, '#64748b')
     );
 
@@ -677,6 +703,7 @@ export function generateReportHTML() {
                 <h1 style="margin: 0; font-size: 26px; font-weight: 700; font-family: sans-serif; letter-spacing: -0.5px;">${mainTitle}</h1>
                 <p style="margin: 5px 0 0 0; color: #c7d2fe; font-size: 14px; font-family: sans-serif;">${dateLabel}: ${d} | ${t.report_domain_label}: <strong style="color: #ffffff;">${escapeHtml(currentDomain)}</strong></p>
             </div>
+            ${state.pendingBackground ? `<p style="background-color: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 10px 12px; color: #b45309; font-family: sans-serif; font-size: 12.5px; margin-bottom: 20px;">⚠ ${escapeHtml(t.export_bg_pending_warn)}</p>` : ''}
             
             <!-- Security Score Card Table -->
             <table border="0" cellpadding="0" cellspacing="0" style="width: 100%; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; margin-bottom: 30px; padding: 20px; text-align: left;">
@@ -728,12 +755,26 @@ export function generateReportHTML() {
                     <th style="padding: 10px; border: 1px solid #e2e8f0; font-weight: bold; text-align: left; width: 80px;">${priorityLabel}</th>
                     <th style="padding: 10px; border: 1px solid #e2e8f0; font-weight: bold; text-align: left;">Host</th>
                 </tr>
-                ${currentResult.mxRecords.length > 0 ? currentResult.mxRecords.map(mx => `
+                ${currentResult.mxRecords.length > 0 ? currentResult.mxRecords.map(mx => {
+                    const net = mxNetworkView(mx.host, currentResult);
+                    const ipLines = net.ips.map(i => {
+                        const asnParts = [i.asn ? `AS${i.asn}` : null, i.asName, i.country ? `(${i.country})` : null].filter(Boolean);
+                        return `${i.ip}${asnParts.length ? ` · ${asnParts.join(' ')}` : ''}`;
+                    });
+                    const flags = [
+                        net.cname ? `CNAME → ${net.cname}` : null,
+                        net.unresolved ? t.mx_unresolved_badge : null,
+                        net.hasPrivateIp ? t.mx_private_ip_badge : null
+                    ].filter(Boolean);
+                    const detailHtml = ipLines.length || flags.length
+                        ? `<br><small style="color: #64748b; font-family: monospace;">${escapeHtml(ipLines.join(', '))}${flags.length ? `${ipLines.length ? ' · ' : ''}<span style="color:#b45309;">${escapeHtml(flags.join(' · '))}</span>` : ''}</small>`
+                        : '';
+                    return `
                     <tr>
                         <td style="padding: 8px; border: 1px solid #e2e8f0; text-align: left;">${escapeHtml(String(mx.priority))}</td>
-                        <td style="padding: 8px; border: 1px solid #e2e8f0; text-align: left;">${escapeHtml(mx.host)}</td>
-                    </tr>
-                `).join('') : `<tr><td colspan="2" style="padding: 8px; border: 1px solid #e2e8f0; text-align: center; color: #64748b; font-style: italic;">${t.no_mx_records}</td></tr>`}
+                        <td style="padding: 8px; border: 1px solid #e2e8f0; text-align: left;">${escapeHtml(mx.host)}${detailHtml}</td>
+                    </tr>`;
+                }).join('') : `<tr><td colspan="2" style="padding: 8px; border: 1px solid #e2e8f0; text-align: center; color: #64748b; font-style: italic;">${t.no_mx_records}</td></tr>`}
             </table>
 
             <!-- SPF Records Section -->
@@ -750,7 +791,7 @@ export function generateReportHTML() {
             ` : ''}
             ${currentResult.spfTree ? `
                 <p style="font-family: sans-serif; font-size: 13px; color: #475569; font-weight: bold; margin: 10px 0 4px 0; text-align: left;">${t.panel_spf_tree_title}:</p>
-                <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px; text-align: left;">${renderSpfTreeLight(currentResult.spfTree)}</div>
+                <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px; text-align: left;">${renderSpfTreeLight(currentResult.spfTree, t)}</div>
             ` : ''}
             
             <table border="1" cellpadding="8" cellspacing="0" style="width: 100%; border-collapse: collapse; border: 1px solid #e2e8f0; font-family: sans-serif; font-size: 13px; margin-top: 10px; text-align: left;">
@@ -834,16 +875,24 @@ export function generateReportHTML() {
             <h2 style="color: #1e3a8a; margin-top: 25px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; font-family: sans-serif;">🔑 4. ${t.panel_dkim_title}</h2>
             <div style="margin-top: 15px; text-align: left;">
                 ${currentResult.dkimRecords && currentResult.dkimRecords.records && currentResult.dkimRecords.records.length > 0 ? 
-                    currentResult.dkimRecords.records.map(dkim => `
+                    currentResult.dkimRecords.records.map(dkim => {
+                        const details = dkimDetailsView(dkim, t);
+                        const meta = details.bitsLabel ? `${details.algorithmLabel} (${details.bitsLabel})` : details.algorithmLabel;
+                        const statusColor = details.statusTone === 'danger' ? '#dc2626' : details.statusTone === 'warning' ? '#d97706' : '#059669';
+                        return `
                         <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 15px; margin-bottom: 15px; text-align: left;">
                             <div style="font-weight: bold; color: #1e293b; font-size: 13.5px; font-family: sans-serif; margin-bottom: 6px; text-align: left;">
                                 Selector: <span style="color: #4f46e5;">${escapeHtml(dkim.selector)}</span>
+                                <span style="font-size: 11px; color: #475569; font-weight: 600; margin-left: 8px;">[${escapeHtml(meta)}]</span>
+                                <span style="font-size: 11px; color: ${statusColor}; font-weight: 700; margin-left: 6px;">${escapeHtml(details.statusLabel)}</span>
                             </div>
+                            ${details.cname ? `<div style="font-family: sans-serif; font-size: 12px; color: #475569; margin-bottom: 6px;">${escapeHtml(t.dkim_cname_label)}: <code>${escapeHtml(details.cname)}</code></div>` : ''}
                             <div style="background-color: #f1f5f9; border-radius: 4px; padding: 10px; font-family: monospace; font-size: 12px; color: #334155; word-break: break-all; border: 1px solid #e2e8f0; text-align: left;">
                                 ${escapeHtml(dkim.record)}
                             </div>
                         </div>
-                    `).join('') : 
+                    `;
+                    }).join('') : 
                     `<p style="color: #64748b; font-style: italic; font-family: sans-serif; font-size: 13px; text-align: left;">${t.no_dkim_records}</p>`
                 }
             </div>
@@ -909,6 +958,272 @@ export function exportToFile() {
 
     const downloadName = `${t.report_download_prefix}${state.currentDomain}.doc`;
     link.download = downloadName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+}
+
+const mdCell = (val) => String(val ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+
+function renderSpfTreeMarkdown(tree, t, indent = '') {
+    if (!tree) return [];
+    const err = tree.error ? ` [Error: ${tree.error}]` : '';
+    const lines = [`${indent}- **${tree.domain}** (${tree.lookups} lookups)${err}`];
+    for (const c of tree.children || []) {
+        if (c.tree) {
+            const branchCost = 1 + (c.tree.lookups || 0);
+            lines.push(`${indent}  - \`${c.type}\` (+${branchCost} lookups):`);
+            lines.push(...renderSpfTreeMarkdown(c.tree, t, `${indent}    `));
+        } else {
+            const flags = [
+                c.void === true ? `[${t.spf_tree_void_tag || 'VOID'}]` : null,
+                c.macro === true ? `[${t.spf_tree_macro_tag || 'MACRO'}]` : null
+            ].filter(Boolean).join(' ');
+            lines.push(`${indent}  - \`${c.type}\`: \`${c.target || ''}\`${flags ? ` ${flags}` : ''}`);
+        }
+    }
+    return lines;
+}
+
+/**
+ * Genera el informe completo de auditoría en formato Markdown (GFM).
+ * @returns {string}
+ */
+export function generateReportMarkdown() {
+    if (!state.currentResult || !state.currentDomain) return '';
+    const { currentResult, currentDomain } = state;
+    const lang = getLanguage();
+    const t = translations[lang];
+    const locale = getLocale(lang);
+    const d = (currentResult.scannedAt ? new Date(currentResult.scannedAt) : new Date()).toLocaleDateString(locale);
+    const sc = currentResult.scoreCard || { score: 0, grade: 'F', findings: [], posture: { key: 'unknown' } };
+    const lines = [];
+
+    lines.push(`# ${t.report_main_title} — ${currentDomain}`, '');
+    lines.push(`- **${t.report_domain_label}:** ${currentDomain}`);
+    lines.push(`- **${t.report_date_label}:** ${d}`);
+    lines.push(`- **${t.score_title_panel}:** **${sc.grade}** (${sc.score}/100) — ${t.posture_label}: ${postureText(t, sc.posture)}`);
+    lines.push(`- **${t.report_benchmark_label}:** ${benchmarkText(t, sc.grade)}`);
+    lines.push(`- **${t.score_cat_filtering}:** ${filteringText(t, sc.filtering)}`);
+    lines.push(`- **${t.transport_chip_label}:** ${sc.transport ? (sc.transport.applicable ? sc.transport.grade : t.transport_not_applicable) : t.score_unevaluable}`);
+    lines.push(`- **${t.summary_provider}:** ${displayProvider(currentResult, t)} (${formatProviderSource(currentResult.providerSource, t)})`);
+    lines.push(`- **${t.summary_dmarc}:** ${dmarcPolicySummary(currentResult, t)}`);
+    if (currentResult.mailHosting) {
+        lines.push(`- **${t.summary_mail_hosting}:** ${displayMailHosting(currentResult.mailHosting, t)}`);
+    }
+    if (state.pendingBackground) {
+        lines.push('', `> ⚠ ${t.export_bg_pending_warn}`);
+    }
+
+    if (sc.findings && sc.findings.length > 0) {
+        lines.push('', `## ${t.score_desc_panel}`, '');
+        const iconMap = { success: '✅', warning: '⚠️', error: '❌', info: 'ℹ️' };
+        for (const f of sc.findings) {
+            lines.push(`- ${iconMap[f.status] || '•'} ${resolveFindingText(t, f)}`);
+        }
+    }
+
+    const formula = scoreFormula(t, sc, locale);
+    if (formula) {
+        lines.push('', `## ${t.method_report_title}`, '');
+        if (formula.formula) lines.push(`\`${formula.formula}\``, '');
+        if (formula.cap) lines.push(`> ${t.method_this_cap} ${formula.cap}`, '');
+        lines.push(`**${formula.final}** — ${gradeMeaning(t, sc.grade)}`);
+    }
+
+    // 1. MX
+    lines.push('', `## 1. ${t.panel_mx_title}`, '');
+    if (currentResult.mxRecords && currentResult.mxRecords.length > 0) {
+        lines.push(`| ${mdCell(t.report_priority_label)} | Host | IPs / ASN | Flags |`, '| --- | --- | --- | --- |');
+        for (const mx of currentResult.mxRecords) {
+            const net = mxNetworkView(mx.host, currentResult);
+            const ipsStr = net.ips.map(i => {
+                const asn = [i.asn ? `AS${i.asn}` : null, i.asName, i.country ? `(${i.country})` : null].filter(Boolean).join(' ');
+                return asn ? `${i.ip} (${asn})` : i.ip;
+            }).join(', ') || '—';
+            const flags = [
+                net.cname ? `CNAME → ${net.cname}` : null,
+                net.unresolved ? t.mx_unresolved_badge : null,
+                net.hasPrivateIp ? t.mx_private_ip_badge : null
+            ].filter(Boolean).join(' · ') || '—';
+            lines.push(`| ${mdCell(mx.priority)} | \`${mdCell(mx.host)}\` | ${mdCell(ipsStr)} | ${mdCell(flags)} |`);
+        }
+    } else {
+        lines.push(t.no_mx_records);
+    }
+
+    // Security layers (SEG / ICES)
+    lines.push('', `## ${t.panel_security_title}`, '');
+    if ((currentResult.segList && currentResult.segList.length) || (currentResult.icesList && currentResult.icesList.length)) {
+        for (const seg of currentResult.segList || []) lines.push(`- **${t.report_seg_label}:** ${seg.name}`);
+        for (const ices of currentResult.icesList || []) lines.push(`- **${t.ices_detected}:** ${ices.name}`);
+    } else {
+        lines.push(`${t.no_seg_ices_detected}. ${t.no_seg_ices_detail}`);
+    }
+
+    // 2. SPF
+    lines.push('', `## 2. ${t.panel_spf_title}`, '');
+    lines.push('```text', currentResult.spfRaw || t.no_spf_record, '```');
+    if (currentResult.spfLookups !== undefined) {
+        lines.push('', `**${t.report_dns_lookups}:** ${currentResult.spfLookups}/10`);
+    }
+    if (currentResult.spfEntries && currentResult.spfEntries.length > 0) {
+        lines.push('', `| ${mdCell(t.spf_header_prefix)} | ${mdCell(t.spf_header_type)} | ${mdCell(t.spf_header_value)} | ${mdCell(t.spf_header_result || 'Result')} | ${mdCell(t.spf_header_service)} |`, '| --- | --- | --- | --- | --- |');
+        for (const e of currentResult.spfEntries) {
+            const svc = identifySPFService(e.value);
+            const svcName = svc ? `${svc.name} (${getCategoryLabel(svc, lang)})` : (e.type === 'v' ? t.spf_version : e.type === 'all' ? t.spf_default_policy : '—');
+            const spfRes = spfQualifierResult(e.qualifier);
+            let resTxt = spfRes.text;
+            if (e.type === 'v' || e.type === 'exp') resTxt = '';
+            if (e.type === 'unknown') resTxt = 'PermError';
+            if (e.type === 'all' && e.qualifier === '-') resTxt = 'Fail';
+            if (e.type === 'all' && e.qualifier === '~') resTxt = 'SoftFail';
+            lines.push(`| ${mdCell(e.qualifier || '')} | \`${mdCell(e.type)}\` | \`${mdCell(e.value || '—')}\` | ${mdCell(resTxt)} | ${mdCell(svcName)} |`);
+        }
+    }
+    if (currentResult.spfTree && currentResult.spfTree.record) {
+        lines.push('', `### ${t.panel_spf_tree_title}`, '', ...renderSpfTreeMarkdown(currentResult.spfTree, t));
+    }
+
+    // 3. DMARC
+    lines.push('', `## 3. ${t.panel_dmarc_title}`, '');
+    lines.push('```text', currentResult.dmarcRaw || t.no_dmarc_record, '```');
+    if (currentResult.dmarcParsed) {
+        const dRec = currentResult.dmarcParsed;
+        lines.push('', `- **${t.dmarc_policy_p}:** ${dRec.p || 'none'}`);
+        if (dRec.sp) lines.push(`- **${t.dmarc_policy_sp}:** ${dRec.sp}`);
+        if (dRec.np) lines.push(`- **${t.dmarc_policy_np}:** ${dRec.np}`);
+        if (dRec.t) lines.push(`- **${t.dmarc_policy_t}:** ${dRec.t}`);
+        if (dRec.adkim) lines.push(`- **${t.dmarc_alignment_dkim}:** ${dRec.adkim === 's' ? t.strict_label : t.relaxed_label}`);
+        if (dRec.aspf) lines.push(`- **${t.dmarc_alignment_spf}:** ${dRec.aspf === 's' ? t.strict_label : t.relaxed_label}`);
+        lines.push(`- **${t.dmarc_applicable_label}:** ${dmarcPolicySummary(currentResult, t)}`);
+    }
+    if ((currentResult.dmarcRua && currentResult.dmarcRua.length) || (currentResult.dmarcRuf && currentResult.dmarcRuf.length)) {
+        lines.push('', `### ${t.panel_dmarc_reporting_title}`, '');
+        for (const r of currentResult.dmarcRua || []) lines.push(`- RUA: \`${r}\``);
+        for (const r of currentResult.dmarcRuf || []) lines.push(`- RUF: \`${r}\``);
+    }
+
+    // 4. DKIM
+    lines.push('', `## 4. ${t.panel_dkim_title}`, '');
+    const dkimRecs = (currentResult.dkimRecords && currentResult.dkimRecords.records) || [];
+    if (dkimRecs.length > 0) {
+        for (const dkim of dkimRecs) {
+            const details = dkimDetailsView(dkim, t);
+            const meta = details.bitsLabel ? `${details.algorithmLabel} (${details.bitsLabel})` : details.algorithmLabel;
+            lines.push(`- **${dkim.selector}** — ${meta} · **${details.statusLabel}**${details.cname ? ` · CNAME → \`${details.cname}\`` : ''}`);
+            lines.push('', '```text', dkim.record, '```', '');
+        }
+    } else {
+        lines.push(t.no_dkim_records);
+    }
+
+    // 5. BIMI
+    lines.push('', `## 5. ${t.panel_bimi_title}`, '');
+    if (currentResult.bimiRecord && !currentResult.bimiRecord.error && currentResult.bimiRecord.record) {
+        lines.push('```text', currentResult.bimiRecord.record, '```');
+        lines.push(`- **${t.bimi_vmc_label}:** ${currentResult.bimiRecord.vmc || t.bimi_vmc_missing}`);
+    } else {
+        lines.push(t.no_bimi_record);
+    }
+
+    // 6. Advanced DNS
+    lines.push('', `## 6. ${t.panel_advanced_dns_title}`, '');
+    const mtaView = MTA_STS_STATE_VIEW[mtaStsState(currentResult)];
+    lines.push(`- **${t.adv_mta_sts_title}:** ${t[mtaView.key]}`);
+    lines.push(`- **${t.adv_tls_rpt_title}:** ${currentResult.tlsRpt ? t.adv_tls_rpt_configured : t.adv_tls_rpt_not_configured}`);
+    if (currentResult.dnssec) {
+        const dStatus = dnssecState(currentResult.dnssec);
+        const dLabel = dStatus === 'validated' ? t.adv_dnssec_signed : dStatus === 'unvalidated' ? t.adv_dnssec_unvalidated : t.adv_dnssec_unsigned;
+        lines.push(`- **${t.adv_dnssec_title}:** ${dLabel}`);
+    }
+    const dane = currentResult.daneRecords || {};
+    const daneHosts = Object.keys(dane).filter(h => Array.isArray(dane[h]) && dane[h].length > 0);
+    if (daneHosts.length > 0) {
+        lines.push(`- **${t.adv_dane_title}:** ${t.adv_dane_configured}`);
+        for (const h of daneHosts) {
+            const info = daneHostView(h, dane[h], currentResult, t);
+            const valNote = info.validationText ? ` (${info.validationText})` : '';
+            for (const item of info.decoded) {
+                lines.push(`  - \`${h}\`${valNote}: ${item.summary} — \`${item.raw}\``);
+            }
+        }
+    } else {
+        lines.push(`- **${t.adv_dane_title}:** ${t.adv_dane_not_configured}`);
+    }
+
+    // RBL
+    if (currentResult.rblResults && currentResult.rblResults.length > 0) {
+        const { listed } = rblListedCount(currentResult.rblResults);
+        lines.push('', `## ${t.panel_reputation_title}`, '');
+        lines.push(`- **${t.report_rbl_title}:** ${listed > 0 ? t.report_rbl_listed.split('{n}').join(String(listed)) : t.report_rbl_clean}`);
+    }
+
+    // Awareness
+    if (currentResult.awarenessResult) {
+        const ar = currentResult.awarenessResult;
+        lines.push('', `## ${t.panel_awareness_title}`, '');
+        if (ar.detectedVendors && ar.detectedVendors.length > 0) {
+            for (const v of ar.detectedVendors) {
+                lines.push(`- **${v.displayName}** (${Math.round(v.score * 100)}%)`);
+            }
+        } else {
+            lines.push(t.awareness_no_vendors);
+        }
+    }
+
+    // Lookalikes
+    const lk = currentResult.lookalikeResult;
+    if (lk && Array.isArray(lk.found) && lk.found.length > 0) {
+        lines.push('', `## ${t.panel_lookalike_title}`, '');
+        const risk = new Map(lk.found.map(f => [f, lookalikeRiskView(f, t, locale)]));
+        lines.push(`| ${mdCell(t.lookalike_col_domain)} | ${mdCell(t.lookalike_col_technique)} | ${mdCell(t.lookalike_col_risk)} |`, '| --- | --- | --- |');
+        for (const f of lk.found) {
+            lines.push(`| \`${mdCell(f.domain)}\` | ${mdCell(t[`lookalike_technique_${f.technique}`] || f.technique)} | ${mdCell(risk.get(f).text)} |`);
+        }
+    }
+
+    // Mail Subdomains
+    const ms = currentResult.mailSubdomains;
+    if (ms && Array.isArray(ms.found) && ms.found.length > 0) {
+        lines.push('', `## ${t.panel_mail_subdomains_title}`, '');
+        lines.push(`| ${mdCell(t.mailsub_col_name)} | ${mdCell(t.mailsub_col_mail)} | ${mdCell(t.mailsub_col_policy)} | ${mdCell(t.mailsub_col_status)} |`, '| --- | --- | --- | --- |');
+        for (const f of ms.found) {
+            const mail = [f.sends ? t.mailsub_sends : null, f.receives ? t.mailsub_receives : null].filter(Boolean).join(' · ') || '—';
+            const extra = [
+                f.spfServices?.length ? `SPF: ${f.spfServices.join(', ')}` : null,
+                f.cname ? `CNAME → ${f.cname}` : null
+            ].filter(Boolean).join(' · ');
+            const statusBase = f.spoofable === null ? t.mailsub_unknown : f.spoofable ? t.mailsub_spoofable : t.mailsub_protected;
+            const status = f.danglingCname ? `${statusBase} · ${t.mailsub_dangling_cname}` : statusBase;
+            lines.push(`| \`${mdCell(f.name)}\` | ${mdCell(extra ? `${mail} (${extra})` : mail)} | ${mdCell(f.policy || '—')} | ${mdCell(status)} |`);
+        }
+    }
+
+    // Remediation Annex
+    const remediations = buildRemediation(currentResult, String(currentDomain).toLowerCase());
+    if (remediations.length > 0) {
+        lines.push('', `## ${t.report_remediation_title}`, '');
+        lines.push(t.report_remediation_intro, '');
+        for (const r of remediations) {
+            lines.push(`### \`${r.host}\` (${r.type})`, '', '```text', r.value, '```', '');
+        }
+    }
+
+    return `${lines.join('\n')}\n`;
+}
+
+export function exportToMarkdown() {
+    if (!state.currentDomain || !state.currentResult) return;
+    const mdContent = generateReportMarkdown();
+    const lang = getLanguage();
+    const t = translations[lang];
+    const blob = new Blob([mdContent], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${t.report_download_prefix}${state.currentDomain}.md`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

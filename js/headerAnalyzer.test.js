@@ -54,6 +54,15 @@ describe('detectFromHeaders', () => {
         const r = detectFromHeaders(raw);
         expect(r.detectedVendors).toHaveLength(0);
     });
+
+    it('detecta Hoxhunt (X-Hoxhunt-Token), SoSafe, Riot, CybSafe, BullPhish ID y SafeTitan', () => {
+        expect(detectFromHeaders('From: a@b.com\nX-Hoxhunt-Token: xyz').detectedVendors.map(v => v.vendor)).toContain('hoxhunt');
+        expect(detectFromHeaders('Return-Path: <bounce@sosafe-awareness.com>').detectedVendors.map(v => v.vendor)).toContain('sosafe');
+        expect(detectFromHeaders('Return-Path: <sim@tryriot.com>').detectedVendors.map(v => v.vendor)).toContain('riotMantra');
+        expect(detectFromHeaders('Message-ID: <123@app.cybsafe.com>\ncs-unique-ref: ref1').detectedVendors.map(v => v.vendor)).toContain('cybsafe');
+        expect(detectFromHeaders('X-Mailer: BullPhish').detectedVendors.map(v => v.vendor)).toContain('bullphishId');
+        expect(detectFromHeaders('Return-Path: <noreply@cyberriskaware.com>').detectedVendors.map(v => v.vendor)).toContain('safeTitan');
+    });
 });
 
 describe('falsos positivos de gateway y endurecimiento', () => {

@@ -3,8 +3,8 @@
 // (aparece en los informes) y detectar firmas obsoletas sin leer el diff.
 // Súbelos al añadir o corregir firmas. El test de esquema (knowledge.test.js)
 // valida la forma de cada entrada y la ausencia de duplicados.
-export const KB_VERSION = '3.2.0';
-export const KB_UPDATED_AT = '2026-09-23';
+export const KB_VERSION = '3.3.0';
+export const KB_UPDATED_AT = '2026-12-01';
 
 export const KB = {
     version: KB_VERSION,
@@ -167,6 +167,16 @@ export const KB = {
         { pattern: 'spf.us1.defend.egress.com', name: 'Egress Defend', category: 'ices', cat_label: 'ICES' },
         // Existing non-ICES
         { pattern: 'knowbe4.com', name: 'KnowBe4', category: 'other', cat_label: 'Concienciación' },
+        { pattern: '_spf.hoxhunt.com', name: 'Hoxhunt', category: 'other', cat_label: 'Concienciación' },
+        { pattern: 'sosafe-awareness.com', name: 'SoSafe', category: 'other', cat_label: 'Concienciación' },
+        { pattern: 'tryriot.com', name: 'Riot / Mantra', category: 'other', cat_label: 'Concienciación' },
+        { pattern: 'cs-mail-sender.com', name: 'CybSafe', category: 'other', cat_label: 'Concienciación' },
+        { pattern: 'bullphishid.com', name: 'BullPhish ID (Kaseya)', category: 'other', cat_label: 'Concienciación' },
+        { pattern: 'safetitan.com', name: 'SafeTitan (TitanHQ)', category: 'other', cat_label: 'Concienciación' },
+        { pattern: 'cyberriskaware.com', name: 'SafeTitan (TitanHQ)', category: 'other', cat_label: 'Concienciación' },
+        { pattern: 'cultureai.io', name: 'CultureAI', category: 'other', cat_label: 'Concienciación' },
+        { pattern: 'outthink.io', name: 'OutThink', category: 'other', cat_label: 'Concienciación' },
+        { pattern: 'caniphish.com', name: 'CanIPhish', category: 'other', cat_label: 'Concienciación' },
         { pattern: 'docusign.com', name: 'DocuSign', category: 'other', cat_label: 'Firmas Digitales' },
         { pattern: 'netsuite.com', name: 'NetSuite (Oracle)', category: 'crm', cat_label: 'ERP/CRM' },
         { pattern: 'workday.com', name: 'Workday', category: 'other', cat_label: 'RRHH' },

@@ -4,6 +4,7 @@ import { html, raw } from '../utils.js';
 import { translations } from '../i18n.js';
 import { getLanguage } from '../lang.js';
 import { getSettings } from '../settings.js';
+import { dkimDetailsView } from '../viewmodel.js';
 
 /**
  * Carga el logotipo BIMI. Se hace dejando que el navegador lo cargue: un fetch() previo lo
@@ -53,11 +54,23 @@ export function renderDkimBimiPanel(result) {
     const dkimRecords = (result.dkimRecords && result.dkimRecords.records) || [];
     const dkimErrors = (result.dkimRecords && result.dkimRecords.errors) || [];
     const dkimList = dkimRecords.length > 0
-        ? html`${dkimRecords.map(dkim => html`
+        ? html`${dkimRecords.map((dkim, idx) => {
+            const details = dkimDetailsView(dkim, t);
+            const keyMeta = details.bitsLabel ? `${details.algorithmLabel} (${details.bitsLabel})` : details.algorithmLabel;
+            return html`
             <div class="info-block dkim-record">
-                <div class="info-block__label">Selector: ${dkim.selector}</div>
+                <div class="dkim-record__head">
+                    <div class="info-block__label">Selector: ${dkim.selector}</div>
+                    <div class="dkim-record__badges">
+                        <span class="tag tag--unknown">${keyMeta}</span>
+                        <span class="tag tag--${raw(details.statusTone)}">${details.statusLabel}</span>
+                        <button type="button" class="copy-inline-btn" data-copy-dkim="${idx}" title="${t.copy_record_title}">${t.copy_btn}</button>
+                    </div>
+                </div>
+                ${details.cname ? html`<div class="info-block__detail dkim-record__cname">${t.dkim_cname_label}: <code>${details.cname}</code></div>` : raw('')}
                 <div class="info-block__value info-block__value--mono">${dkim.record}</div>
-            </div>`)}`
+            </div>`;
+        })}`
         : html`<p class="no-data">${t.no_dkim_records}</p>`;
     // Los selectores sin comprobar son un "no evaluable", no un fallo del dominio: se
     // enuncian como cuántos son sobre el total y por qué causa. Antes se listaban los

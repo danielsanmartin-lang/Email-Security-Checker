@@ -21,6 +21,8 @@ import { NEW_DOMAIN_DAYS } from '../rdap.js';
 import { RISK_RANK } from '../lookalike.js';
 import { lookalikeAgeView, lookalikeCertView, lookalikeRiskView, lookalikeAlerts, countText } from '../viewmodel.js';
 
+const AUDIT_ICON_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
+
 export function renderLookalikes(lookalike) {
     const body = document.getElementById('lookalike-body');
     const badge = document.getElementById('lookalike-badge');
@@ -62,6 +64,11 @@ export function renderLookalikes(lookalike) {
         return;
     }
 
+    const auditBtn = (dom) => {
+        const label = (t.audit_domain_title || '').split('{domain}').join(dom);
+        return html`<button type="button" class="audit-inline-btn" data-audit-domain="${dom}" title="${label}" aria-label="${label}">${raw(AUDIT_ICON_SVG)}</button>`;
+    };
+
     const row = (f) => {
         const mx = f.mx.length
             ? html`${breakableHost(f.mx[0])}${f.mx.length > 1 ? ` (+${f.mx.length - 1})` : ''}`
@@ -70,7 +77,7 @@ export function renderLookalikes(lookalike) {
         const ageView = lookalikeAgeView(f, t, locale);
         const riskView = risk.get(f);
         return html`<tr>
-            <td class="lookalike-domain lookalike-domain--short">${f.domain}</td>
+            <td class="lookalike-domain lookalike-domain--short">${f.domain}${auditBtn(f.domain)}</td>
             <td>${t[`lookalike_technique_${f.technique}`] || f.technique}</td>
             <td class="lookalike-mx">${mx}</td>
             <td class="lookalike-risk">

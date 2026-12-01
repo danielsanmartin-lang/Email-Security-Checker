@@ -3,5 +3,6 @@
 // app.js ↔ export.js: export.js necesita el estado, y app.js importa export.js.
 export const state = {
     currentDomain: '',
-    currentResult: null
+    currentResult: null,
+    pendingBackground: false
 };

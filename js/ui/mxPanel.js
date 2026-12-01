@@ -4,12 +4,13 @@ import { html, raw } from '../utils.js';
 import { identifyMX } from '../analyzer.js';
 import { translations } from '../i18n.js';
 import { getLanguage } from '../lang.js';
-import { displayInboundFilter, inboundFilterSource, displayMailHosting, mailHostingDetail, mailHostingPlatform, mailHostingEvidence, mailHostingNotes, entraTenantText } from '../viewmodel.js';
+import { displayInboundFilter, inboundFilterSource, displayMailHosting, mailHostingDetail, mailHostingPlatform, mailHostingEvidence, mailHostingNotes, entraTenantText, mxNetworkView } from '../viewmodel.js';
 
 export function renderMxPanel(domain, result) {
     const lang = getLanguage();
     const t = translations[lang];
     const mxBody = document.getElementById('mx-body');
+    const orgDomain = result.dmarcOrgDomain || domain;
     const recordWord = result.mxRecords.length === 1 ? t.singular_record : t.plural_records;
     document.getElementById('mx-count').textContent = `${result.mxRecords.length} ${recordWord}`;
     
@@ -17,12 +18,29 @@ export function renderMxPanel(domain, result) {
         mxBody.innerHTML = html`<p class="no-data">${t.no_mx_records}</p>`;
     } else {
         mxBody.innerHTML = html`${result.mxRecords.map(mx => {
-            const id = identifyMX(mx.host, domain);
+            const id = identifyMX(mx.host, orgDomain);
             const tagClass = id.type === 'provider' ? 'tag--provider' : id.type === 'seg' ? 'tag--seg' : id.type === 'ices' ? 'tag--ices' : 'tag--unknown';
+            const net = mxNetworkView(mx.host, result);
+            const hasMeta = net.ips.length > 0 || net.cname || net.unresolved || net.hasPrivateIp;
+            const metaHtml = hasMeta
+                ? html`<div class="mx-record__meta">
+                    ${net.ips.map(ipInfo => {
+                        const asnParts = [ipInfo.asn ? `AS${ipInfo.asn}` : null, ipInfo.asName, ipInfo.country ? `(${ipInfo.country})` : null].filter(Boolean);
+                        const suffix = asnParts.length ? ` · ${asnParts.join(' ')}` : '';
+                        return html`<span class="mx-ip-chip">${ipInfo.ip}${suffix}</span>`;
+                    })}
+                    ${net.cname ? html`<span class="tag tag--warning mx-anomaly-tag" title="${t.mx_cname_hint}">CNAME → ${net.cname}</span>` : raw('')}
+                    ${net.unresolved ? html`<span class="tag tag--danger mx-anomaly-tag">${t.mx_unresolved_badge}</span>` : raw('')}
+                    ${net.hasPrivateIp ? html`<span class="tag tag--danger mx-anomaly-tag">${t.mx_private_ip_badge}</span>` : raw('')}
+                </div>`
+                : raw('');
             return html`<div class="mx-record">
-                <span class="mx-record__priority">${String(mx.priority)}</span>
-                <span class="mx-record__host">${mx.host}</span>
-                <span class="mx-record__tag ${raw(tagClass)}">${id.name}</span>
+                <div class="mx-record__main">
+                    <span class="mx-record__priority">${String(mx.priority)}</span>
+                    <span class="mx-record__host">${mx.host}</span>
+                    <span class="mx-record__tag ${raw(tagClass)}">${id.name}</span>
+                </div>
+                ${metaHtml}
             </div>`;
         })}`;
     }
@@ -132,8 +150,9 @@ export function renderSecurityLayersPanel(domain, result) {
     // identifique con nombre y categoría.
     const unidentified = [];
     const seenRoots = new Set();
+    const orgDomain = result.dmarcOrgDomain || domain;
     for (const mx of result.mxRecords || []) {
-        const id = identifyMX(mx.host, domain);
+        const id = identifyMX(mx.host, orgDomain);
         if (id.type === 'unknown' && id.external && !seenRoots.has(id.name)) {
             seenRoots.add(id.name);
             unidentified.push(id);

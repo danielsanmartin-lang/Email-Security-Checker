@@ -77,6 +77,26 @@ function applicableBlock(result, domain, t) {
     </div>`;
 }
 
+function syncDmarcCopyBtn(value, t) {
+    const panel = document.getElementById('panel-dmarc');
+    const header = panel && panel.querySelector('.panel__header');
+    if (!header) return;
+    let btn = header.querySelector('.copy-record-btn');
+    if (!value) {
+        if (btn) btn.remove();
+        return;
+    }
+    if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'copy-inline-btn copy-record-btn';
+        header.appendChild(btn);
+    }
+    btn.setAttribute('data-copy-target', 'dmarc');
+    btn.title = t.copy_record_title || '';
+    btn.textContent = t.copy_btn || 'Copy';
+}
+
 export function renderDmarcPanel(result, domain = '') {
     const lang = getLanguage();
     const t = translations[lang];
@@ -88,8 +108,10 @@ export function renderDmarcPanel(result, domain = '') {
         } else {
             dmarcRawEl.textContent = result.dmarcRaw;
         }
+        syncDmarcCopyBtn(result.dmarcRaw, t);
     } else {
         dmarcRawEl.textContent = t.no_dmarc_record;
+        syncDmarcCopyBtn(null, t);
     }
 
     const dmarcBody = document.getElementById('dmarc-body');

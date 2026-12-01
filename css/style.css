@@ -350,11 +350,24 @@ body {
 
 /* MX Record Items */
 .mx-record {
-    display: flex; align-items: center; justify-content: space-between;
+    display: flex; flex-direction: column; align-items: stretch; gap: 6px;
     padding: 10px 14px; border-radius: var(--radius-sm);
     background: rgba(15,23,42,0.4); margin-bottom: 8px;
     border: 1px solid transparent; transition: border-color 0.2s;
 }
+.mx-record__main {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.mx-record__meta {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    padding-left: 2px;
+}
+.mx-ip-chip {
+    font-family: var(--font-mono); font-size: 0.72rem;
+    padding: 2px 8px; border-radius: 6px;
+    background: rgba(148,163,184,0.1); color: var(--text-secondary);
+}
+.mx-anomaly-tag { font-size: 0.7rem; }
 .mx-record:hover { border-color: var(--border-hover); }
 .mx-record:last-child { margin-bottom: 0; }
 .mx-record__priority {
@@ -2111,4 +2124,79 @@ span.tooltip-trigger.spf-tree-error { cursor: help; text-decoration: underline d
 .score-method ul { margin: 0 0 10px; padding-left: 18px; font-size: 0.85rem; line-height: 1.55; color: var(--text-secondary); }
 .score-method li { margin-bottom: 4px; }
 .score-method__grade { font-weight: 700; color: var(--text-primary); }
+
+/* ===== v5.3: mejoras visuales y de flujo ===== */
+.search-tools-hint { margin-top: 8px; text-align: center; }
+.search-tools-hint__btn {
+    background: none; border: none; padding: 2px 6px; cursor: pointer;
+    font: inherit; font-size: 0.76rem; color: var(--text-muted);
+    text-decoration: underline; text-decoration-color: rgba(148,163,184,0.35);
+    text-underline-offset: 3px; transition: color 0.15s;
+}
+.search-tools-hint__btn:hover { color: var(--text-secondary); }
+.result-header__bg-note {
+    font-size: 0.75rem; color: var(--accent-indigo); font-weight: 500;
+}
+.result-header__pending-warn {
+    margin: 6px 0 0; font-size: 0.76rem; color: var(--amber, #f59e0b);
+}
+.result-header__export--md { border-color: rgba(99,102,241,0.3); }
+
+.dkim-record__head {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px;
+    margin-bottom: 4px;
+}
+.dkim-record__badges { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.dkim-record__cname { font-size: 0.76rem; color: var(--text-secondary); margin-bottom: 4px; }
+.dkim-record__cname code { font-family: var(--font-mono); font-size: 0.74rem; }
+
+.dane-tlsa-decoded {
+    display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px;
+}
+
+.spf-tree-cost {
+    font-size: 0.72rem; font-weight: 600; color: var(--accent-indigo);
+    background: rgba(99,102,241,0.12); padding: 1px 6px; border-radius: 4px;
+}
+.spf-tree-flag { font-size: 0.68rem; vertical-align: middle; }
+.spf-tree-voids-banner {
+    margin-bottom: 10px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.25);
+    font-size: 0.78rem; color: var(--text-primary);
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+
+.mailsub-spf-detail, .mailsub-cname-detail {
+    font-size: 0.72rem; color: var(--text-secondary); margin-top: 2px;
+    font-family: var(--font-mono); word-break: break-word;
+}
+.mailsub-takeover-tag { margin-left: 4px; }
+
+.audit-inline-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    margin-left: 6px; padding: 2px 5px; border-radius: 5px;
+    background: transparent; border: 1px solid var(--border);
+    color: var(--text-muted); cursor: pointer; vertical-align: middle;
+    transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.audit-inline-btn:hover {
+    color: var(--accent-indigo); border-color: var(--accent-indigo);
+    background: rgba(99,102,241,0.1);
+}
+.copy-inline-btn {
+    background: none; border: 1px solid var(--border); border-radius: 6px;
+    padding: 2px 8px; font: inherit; font-size: 0.72rem; font-weight: 600;
+    color: var(--text-secondary); cursor: pointer; transition: color 0.15s, border-color 0.15s;
+}
+.copy-inline-btn:hover { color: var(--text-primary); border-color: var(--accent-indigo); }
+
+.finding-item--link { cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+.finding-item--link:hover { background: rgba(99,102,241,0.08); }
+.panel--highlight {
+    animation: panelPulse 1.4s ease-out;
+}
+@keyframes panelPulse {
+    0% { box-shadow: 0 0 0 3px rgba(99,102,241,0.65); }
+    100% { box-shadow: 0 0 0 0 rgba(99,102,241,0); }
+}
 

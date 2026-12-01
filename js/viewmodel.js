@@ -4,7 +4,7 @@
 // evitando que cada renderizador re-derive y re-traduzca la misma información.
 
 import { translations } from './i18n.js';
-import { isDnssecValidated } from './parsers.js';
+import { isDnssecValidated, analyzeDKIMRecord, parseTLSARecord } from './parsers.js';
 import { GRADE_CALIBRATION } from './analyzer.js';
 import { NEW_DOMAIN_DAYS } from './rdap.js';
 import { assessLookalikeRisk } from './lookalike.js';
@@ -481,4 +481,109 @@ export function lookalikeCertView(f, t, locale = 'es-ES') {
         case 'unchecked': return { text: t.lookalike_cert_unchecked, tone: 'unknown' };
         default: return { text: t.lookalike_cert_checking, tone: 'unknown' };
     }
+}
+
+/**
+ * Vista resumida de un selector DKIM con algoritmo, bits, estado y posible delegación CNAME.
+ * Compartida por el panel DKIM y los exportadores HTML/Markdown.
+ */
+export function dkimDetailsView(dkim, t) {
+    const info = analyzeDKIMRecord(dkim && dkim.record);
+    const algLabel = info.algorithm === 'ed25519'
+        ? 'Ed25519'
+        : info.algorithm
+            ? info.algorithm.toUpperCase()
+            : (t.dkim_alg_unknown || '—');
+    const bitsLabel = info.keyBits ? fillVars(t.dkim_bits_label, { bits: info.keyBits }) : null;
+    let statusTone = 'provider';
+    let statusLabel = t.dkim_status_ok;
+    if (info.revoked) {
+        statusTone = 'danger';
+        statusLabel = t.dkim_status_revoked;
+    } else if (info.malformed) {
+        statusTone = 'danger';
+        statusLabel = t.dkim_status_malformed;
+    } else if (info.testing) {
+        statusTone = 'warning';
+        statusLabel = t.dkim_status_testing;
+    } else if (info.algorithm === 'rsa' && info.keyBits && info.keyBits < 1024) {
+        statusTone = 'danger';
+        statusLabel = t.dkim_status_weak;
+    } else if (info.algorithm === 'rsa' && info.keyBits && info.keyBits < 2048) {
+        statusTone = 'warning';
+        statusLabel = t.dkim_status_legacy;
+    }
+    return {
+        algorithm: info.algorithm,
+        algorithmLabel: algLabel,
+        keyBits: info.keyBits,
+        bitsLabel,
+        statusTone,
+        statusLabel,
+        cname: (dkim && dkim.cname) || null,
+        revoked: info.revoked,
+        testing: info.testing,
+        malformed: info.malformed
+    };
+}
+
+/**
+ * Decodifica los registros TLSA DANE de un MX y expone su validación DNSSEC.
+ */
+export function daneHostView(mxHost, records, result, t) {
+    const validatedMap = result && result.daneRecords && result.daneRecords.validated;
+    const hasValidation = validatedMap && Object.prototype.hasOwnProperty.call(validatedMap, mxHost);
+    const validated = hasValidation ? validatedMap[mxHost] : undefined;
+    const validationTone = validated === true ? 'provider' : validated === false ? 'warning' : 'unknown';
+    const validationText = validated === true
+        ? t.dane_dnssec_validated
+        : validated === false
+            ? t.dane_dnssec_unvalidated
+            : null;
+    const decoded = (records || []).map(rawRec => {
+        const parsed = parseTLSARecord(rawRec);
+        const summary = parsed.valid
+            ? `${parsed.usage} · ${parsed.selector} · ${parsed.matchingType}`
+            : t.dane_tlsa_malformed;
+        return { raw: rawRec, parsed, summary, valid: parsed.valid };
+    });
+    return { mxHost, validated, validationTone, validationText, decoded };
+}
+
+/**
+ * Normaliza las IPs resueltas, el ASN (via ipIntel) y las anomalías RFC 5321 de un host MX.
+ */
+export function mxNetworkView(mxHost, result) {
+    const details = result && result.mxDetails && result.mxDetails[mxHost];
+    const intelMap = (result && result.ipIntel) || {};
+    const ips = (details && details.ips) || [];
+    return {
+        ips: ips.map(ip => {
+            const intel = intelMap[ip];
+            return {
+                ip,
+                asn: intel ? intel.asn : null,
+                asName: intel ? intel.asName : null,
+                country: intel ? intel.country : null
+            };
+        }),
+        cname: (details && details.cname) || null,
+        unresolved: Boolean(details && details.unresolved),
+        hasPrivateIp: Boolean(details && details.hasPrivateIp)
+    };
+}
+
+/**
+ * Asigna una clave de hallazgo del scoreCard al ID del panel que la explica en pantalla.
+ */
+export function findingTargetPanel(findingKey) {
+    const key = String(findingKey || '');
+    if (key.startsWith('finding_spf') || key.includes('spf_')) return 'panel-spf';
+    if (key.startsWith('finding_dmarc')) return key.includes('rua') || key.includes('external_auth') ? 'panel-dmarc-reporting' : 'panel-dmarc';
+    if (key.startsWith('finding_dkim')) return 'panel-dkim';
+    if (key.startsWith('finding_bimi')) return 'panel-bimi';
+    if (key.startsWith('finding_mx') || key === 'finding_null_mx') return 'panel-mx';
+    if (key.startsWith('finding_inbound') || key.startsWith('finding_gateway')) return 'panel-security';
+    if (key.startsWith('finding_mta_sts') || key.startsWith('finding_tlsrpt') || key.startsWith('finding_dane') || key.startsWith('finding_dnssec') || key.startsWith('finding_srv')) return 'panel-advanced-dns';
+    return null;
 }

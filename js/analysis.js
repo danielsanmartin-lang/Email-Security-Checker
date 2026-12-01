@@ -2,7 +2,7 @@
 // El análisis completo de un dominio, sin nada de interfaz: consulta el DNS, analiza y
 // puntúa. Vive aparte de app.js (que pinta) para poder ejecutarse también fuera del
 // navegador, por ejemplo en la calibración de las letras (scripts/calibrate.mjs).
-import { getMX, getSPF, discoverDmarcPolicy, getDKIM, getBIMI, getSPFLookupTree, getIPAddresses, checkRBL, getAllTXT, getMTASTS, getTLSRPT, getNS, getSRV, getDANE, getDNSSEC, checkDMARCExternalAuth, checkDomainExists, getAutodiscover, getIpIntel, getDkimSelectorChain, checkLookalikes, checkMailSubdomains, getEntraTenant, COMMON_DKIM_SELECTORS, discoverDKIMSelectors } from './api.js';
+import { getMX, getSPF, discoverDmarcPolicy, getDKIM, getBIMI, getSPFLookupTree, getHostNetworkInfo, checkRBL, getAllTXT, getMTASTS, getTLSRPT, getNS, getSRV, getDANE, getDNSSEC, checkDMARCExternalAuth, checkDomainExists, getAutodiscover, getIpIntel, getDkimSelectorChain, checkLookalikes, checkMailSubdomains, getEntraTenant, COMMON_DKIM_SELECTORS, discoverDKIMSelectors } from './api.js';
 import { analyze, calculateScoreAndFindings, identifyTXTVerifications, identifyNSProvider, analyzeTLSRPT, reclassifyMailHosting } from './analyzer.js';
 import { KB } from './knowledge.js';
 import { generateLookalikes } from './lookalike.js';
@@ -111,8 +111,8 @@ export async function performAnalysis(domain, dkimSelector = null, { onStep = ()
     // ===== Lo que depende del MX =====
     const mxListP = mxP.then(mx => mx, () => []);
     const daneP = mxListP.then(mx => getDANE(mx.map(r => r.host), opts));
-    // IPs de los MX (como mucho 3): las usan la reputación RBL y el perfil de IPs.
-    const mxIpsP = mxListP.then(mx => Promise.all(mx.slice(0, 3).map(async (r) => ({ host: r.host, ips: await getIPAddresses(r.host, opts) }))));
+    // IPs e info de red de los MX (como mucho 3): las usan RBL, el panel MX y el perfil de IPs.
+    const mxIpsP = mxListP.then(mx => Promise.all(mx.slice(0, 3).map(async (r) => ({ host: r.host, ...(await getHostNetworkInfo(r.host, opts)) }))));
     const RBL_LISTS = KB.rbl_lists || ['bl.spamcop.net', 'dnsbl.dronebl.org'];
     const rblP = mxIpsP.then(list => Promise.all(list.map(async ({ host, ips }) => {
         // Una comprobación por lista RBL: marcada como listada si CUALQUIER IP del host
@@ -135,13 +135,22 @@ export async function performAnalysis(domain, dkimSelector = null, { onStep = ()
     // nunca rompe el análisis.
     const mailHostingP = Promise.all([autodiscoverP, dkimChainsP, mxIpsP, daneP, entraP]).then(async ([autodiscover, dkimChains, mxIpsList, daneRecords, entraTenant]) => {
         const mxIps = {};
-        for (const r of mxIpsList) mxIps[r.host] = r.ips || [];
-        // Se perfilan como mucho 4 IPs para acotar el gasto.
-        const ipsToProfile = [...new Set([...autodiscover.ips, ...Object.values(mxIps).flat()])].slice(0, 4);
+        const mxDetails = {};
+        for (const r of mxIpsList) {
+            mxIps[r.host] = r.ips || [];
+            mxDetails[r.host] = {
+                ips: r.ips || [],
+                cname: r.cname || null,
+                unresolved: !!r.unresolved,
+                hasPrivateIp: !!r.hasPrivateIp
+            };
+        }
+        // Se perfilan como mucho 6 IPs para acotar el gasto cubriendo autodiscover y los MX.
+        const ipsToProfile = [...new Set([...autodiscover.ips, ...Object.values(mxIps).flat()])].slice(0, 6);
         const intelList = await Promise.all(ipsToProfile.map(ip => getIpIntel(ip, opts).catch(() => null)));
         const ipIntel = {};
         for (const intel of intelList) if (intel) ipIntel[intel.ip] = intel;
-        return { autodiscover, dkimChains, mxIps, ipIntel, daneRecords, entraTenant };
+        return { autodiscover, dkimChains, mxIps, mxDetails, ipIntel, daneRecords, entraTenant };
     }).catch((err) => {
         if (!isAbortError(err)) console.warn('Mail hosting signal gathering failed:', err);
         return undefined;
@@ -269,10 +278,18 @@ export async function performAnalysis(domain, dkimSelector = null, { onStep = ()
     onStep('step-analysis', 'active');
 
     // Las ramas que quedan ya iban en marcha desde que se supo su dato de entrada.
-    const [dkimRecords, daneRecords, rblResults, signals, dmarcExternalAuth] = await Promise.all([
-        dkimP, daneP, rblP, mailHostingP, externalAuthP
+    const [dkimRecords, daneRecords, rblResults, signals, dmarcExternalAuth, mxIpsList] = await Promise.all([
+        dkimP, daneP, rblP, mailHostingP, externalAuthP, mxIpsP.catch(() => [])
     ]);
     if (controller.signal.aborted) throw abortError();
+    const mxDetails = (signals && signals.mxDetails) || Object.fromEntries(
+        mxIpsList.map(r => [r.host, {
+            ips: r.ips || [],
+            cname: r.cname || null,
+            unresolved: !!r.unresolved,
+            hasPrivateIp: !!r.hasPrivateIp
+        }])
+    );
     const mailHostingSignals = signals && {
         ...signals,
         googleDkim: (dkimRecords.records || []).some(r => r.selector === 'google')
@@ -310,6 +327,8 @@ export async function performAnalysis(domain, dkimSelector = null, { onStep = ()
     result.bimiRecord = bimiRecord;
     result.rblResults = rblResults;
     result.dmarcExternalAuth = dmarcExternalAuth;
+    result.mxDetails = mxDetails;
+    result.ipIntel = (signals && signals.ipIntel) || {};
 
     result.scoreCard = calculateScoreAndFindings(result);
     // Momento real del escaneo: se fija una vez en el propio result y no se

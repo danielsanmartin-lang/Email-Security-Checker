@@ -52,4 +52,21 @@ describe('classifyMailSubdomain', () => {
         const r = classifyMailSubdomain('a.acme.com', { mx: ['m'], dmarc: dmarc('v=DMARC1; p=reject', 'author', { multiple: true }) });
         expect(r.spoofable).toBe(true);
     });
+
+    it('detecta CNAME colgante / takeover SaaS y resume los servicios SPF del subdominio', () => {
+        const r = classifyMailSubdomain('promo.acme.com', {
+            spf: 'v=spf1 include:sendgrid.net ~all',
+            mx: [],
+            dmarc: dmarc('v=DMARC1; p=reject'),
+            cname: 'acme-promo.herokuapp.com',
+            cnameNxdomain: true
+        });
+        expect(r).toMatchObject({
+            cname: 'acme-promo.herokuapp.com',
+            danglingCname: true,
+            takeoverProvider: 'Heroku',
+            spfQualifier: '~all'
+        });
+        expect(r.spfServices[0]).toContain('SendGrid');
+    });
 });

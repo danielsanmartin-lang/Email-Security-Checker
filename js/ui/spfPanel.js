@@ -2,11 +2,31 @@
 // Panel SPF: registro crudo, tabla de mecanismos, servicios detectados, árbol de
 // lookups y contador de consultas.
 import { html, raw } from '../utils.js';
-import { identifySPFService } from '../analyzer.js';
+import { identifySPFService, collectSpfTreeIssues } from '../analyzer.js';
 import { KB } from '../knowledge.js';
 import { translations } from '../i18n.js';
 import { getLanguage } from '../lang.js';
 import { getCategoryLabel, spfQualifierResult } from '../viewmodel.js';
+
+function syncHeaderCopyBtn(panelId, value, t) {
+    const panel = document.getElementById(panelId);
+    const header = panel && panel.querySelector('.panel__header');
+    if (!header) return;
+    let btn = header.querySelector('.copy-record-btn');
+    if (!value) {
+        if (btn) btn.remove();
+        return;
+    }
+    if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'copy-inline-btn copy-record-btn';
+        header.appendChild(btn);
+    }
+    btn.setAttribute('data-copy-target', 'spf');
+    btn.title = t.copy_record_title || '';
+    btn.textContent = t.copy_btn || 'Copy';
+}
 
 // Migrada al helper html`` (auto-escapa interpolaciones; XSS-safe por defecto).
 export function renderSPFTree(tree) {
@@ -31,9 +51,21 @@ export function renderSPFTree(tree) {
     }
 
     const children = (tree.children && tree.children.length > 0)
-        ? html`<ul>${tree.children.map(child => child.tree
-            ? html`<li><span class="spf-tree-type tag tag--unknown">${child.type}</span>: ${renderSPFTree(child.tree)}</li>`
-            : html`<li><span class="spf-tree-type tag tag--unknown">${child.type}</span>: ${child.target}</li>`)}</ul>`
+        ? html`<ul>${tree.children.map(child => {
+            if (child.tree) {
+                const branchCost = 1 + (child.tree.lookups || 0);
+                const costHint = (t.spf_branch_cost_hint || '').split('{n}').join(String(branchCost));
+                const costBadge = html`<span class="spf-tree-cost" title="${costHint}">+${branchCost}</span> `;
+                return html`<li><span class="spf-tree-type tag tag--unknown">${child.type}</span>: ${costBadge}${renderSPFTree(child.tree)}</li>`;
+            }
+            const voidTag = child.void === true
+                ? html` <span class="tag tag--danger spf-tree-flag" title="${t.spf_tree_void_hint || ''}">${t.spf_tree_void_tag || 'Void'}</span>`
+                : raw('');
+            const macroTag = child.macro === true
+                ? html` <span class="tag tag--unknown spf-tree-flag" title="${t.spf_tree_macro_hint || ''}">${t.spf_tree_macro_tag || 'Macro'}</span>`
+                : raw('');
+            return html`<li><span class="spf-tree-type tag tag--unknown">${child.type}</span>: ${child.target}${voidTag}${macroTag}</li>`;
+        })}</ul>`
         : raw('');
 
     return html`<ul class="spf-tree"><li><strong>${tree.domain}</strong> <span class="spf-tree-lookups">(${tree.lookups} lookups)</span> ${errorSpan}${children}</li></ul>`;
@@ -50,8 +82,10 @@ export function renderSpfPanel(result) {
             spfRawEl.textContent = result.spfRaw;
         }
         spfRawEl.classList.remove('hidden');
+        syncHeaderCopyBtn('panel-spf', result.spfRaw, t);
     } else {
         spfRawEl.textContent = t.no_spf_record;
+        syncHeaderCopyBtn('panel-spf', null, t);
     }
 
     const spfTbody = document.getElementById('spf-table-body');
@@ -122,7 +156,11 @@ export function renderSpfPanel(result) {
     const treeBody = document.getElementById('spf-tree-body');
     if (treeBody) {
         if (result.spfTree && result.spfTree.record) {
-            treeBody.innerHTML = renderSPFTree(result.spfTree);
+            const issues = collectSpfTreeIssues(result.spfTree);
+            const voidNote = issues.voids.length > 0
+                ? html`<div class="spf-tree-voids-banner"><span class="tag tag--danger">${issues.voids.length} void</span> ${t.spf_tree_voids_summary.split('{n}').join(String(issues.voids.length))}</div>`
+                : raw('');
+            treeBody.innerHTML = html`${voidNote}${raw(renderSPFTree(result.spfTree))}`;
         } else {
             treeBody.innerHTML = html`<p class="no-data">${t.no_spf_tree}</p>`;
         }

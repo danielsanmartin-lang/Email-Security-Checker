@@ -186,6 +186,9 @@
                         <button type="button" class="search-hint" data-domain="microsoft.com">microsoft.com</button>
                         <button type="button" class="search-hint" data-domain="amazon.com">amazon.com</button>
                     </div>
+                    <div class="search-tools-hint">
+                        <button type="button" class="search-tools-hint__btn" id="open-tools-settings-btn" data-i18n="search_tools_hint">Herramientas avanzadas (DKIM manual, RUA, cabeceras)</button>
+                    </div>
                 </form>
             </div>
         </section>
@@ -423,8 +426,10 @@
                     <div class="result-header__domain-row">
                         <h2 class="result-header__domain" id="result-domain"></h2>
                         <span class="result-header__timestamp" id="result-timestamp"></span>
+                        <span class="result-header__bg-note" id="bg-scan-indicator" data-i18n="bg_scan_pending" hidden>Escaneando módulos en segundo plano…</span>
                     </div>
                     <p class="result-header__subtitle" data-i18n="dns_tech_report">🔍 Reporte Técnico de DNS</p>
+                    <p class="result-header__pending-warn" id="export-pending-note" data-i18n="export_bg_pending_warn" hidden>Nota: el informe se exportó mientras seguían activos análisis en segundo plano.</p>
                 </div>
                 <div class="result-header__actions" style="display: flex; gap: 12px; flex-wrap: wrap;">
                     <button class="result-header__export" id="export-google-btn" title="Abrir en Google Docs" data-i18n-title="export_google">
@@ -458,6 +463,15 @@
                             <polyline points="10 9 9 9 8 9"></polyline>
                         </svg>
                         <span data-i18n="export_pdf">Exportar a PDF</span>
+                    </button>
+                    <button class="result-header__export result-header__export--md" id="export-md-btn" title="Descargar como Markdown (.md)" data-i18n-title="export_md">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                            <polyline points="14 2 14 8 20 8"></polyline>
+                            <path d="M8 17v-5l2 2 2-2v5"></path>
+                        </svg>
+                        <span data-i18n="export_md">Markdown</span>
                     </button>
                     <button class="result-header__new-scan" id="new-scan-btn" title="Nueva consulta" data-i18n-title="new_scan">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"

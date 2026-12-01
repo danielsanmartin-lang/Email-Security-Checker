@@ -541,7 +541,7 @@ export async function discoverDmarcPolicy(domain, opts = {}) {
 }
 
 
-export const COMMON_DKIM_SELECTORS = ['google', 'default', 's1', 's2', 'k1', 'k2', 'm1', 'mail', 'selector1'];
+export const COMMON_DKIM_SELECTORS = ['google', 'default', 's1', 's2', 'k1', 'k2', 'm1', 'mail', 'selector1', 'selector2'];
 
 /**
  * ¿Es un registro de clave DKIM? `v=` es OPCIONAL (RFC 6376 §3.6.1): muchas claves se
@@ -559,7 +559,7 @@ export function discoverDKIMSelectors(spfRaw) {
     if (!spfRaw) return [];
     const selectors = [];
     const lower = spfRaw.toLowerCase();
-    
+
     if (lower.includes('_spf.google.com') || lower.includes('google.com')) {
         selectors.push('google');
     }
@@ -590,7 +590,7 @@ export function discoverDKIMSelectors(spfRaw) {
     if (lower.includes('zoho.com') || lower.includes('zoho.eu')) {
         selectors.push('zmail');
     }
-    
+
     return [...new Set(selectors)];
 }
 
@@ -612,16 +612,18 @@ export async function getDKIM(domain, customSelector = null, spfRaw = null, ices
         try {
             const data = await queryDNS(`${selector}._domainkey.${domain}`, 'TXT', opts);
             if (data && data.Answer) {
+                const cnameAnswer = data.Answer.find(a => a.type === 5 && a.data);
+                const cname = cnameAnswer ? String(cnameAnswer.data).replace(/\.$/, '').toLowerCase() : null;
                 for (const a of data.Answer) {
                     // Solo los TXT: en una cadena CNAME el destino también viene en Answer.
                     if (a.type !== undefined && a.type !== 16) continue;
                     const txt = extractTxtValue(a.data);
                     if (isDkimKeyRecord(txt)) {
-                        results.push({ selector, record: txt });
+                        results.push(cname ? { selector, record: txt, cname } : { selector, record: txt });
                     }
                 }
             }
-        } catch(e) {
+        } catch (e) {
             // `code` distingue "la zona del dominio auditado no responde" (servfail) de
             // "falló la conectividad de este navegador" (network). La UI dice cosas muy
             // distintas en cada caso: lo primero es un dato sobre el dominio, lo segundo
@@ -666,7 +668,7 @@ export async function getBIMI(domain, opts = {}) {
                 }
             }
         }
-    } catch(e) {
+    } catch (e) {
         return { error: e.message };
     }
     return null;
@@ -688,7 +690,9 @@ const SPF_VOID_PROBE_TYPES = new Set(['a', 'mx', 'exists']);
 async function _probeVoidLookup(type, target, opts = {}) {
     // Quita la máscara CIDR (`a:example.com/24`) antes de consultar.
     const name = String(target).split('/')[0].replace(/\.$/, '');
-    if (!name || name === '(self)') return null;
+    // Los macros SPF (`%{i}`, `%{d}`, …) dependen del contexto SMTP en tiempo de entrega:
+    // consultarlos literalmente devolvería NXDOMAIN y falsos positivos de void lookup.
+    if (!name || name === '(self)' || name.includes('%{')) return null;
     const answersOf = async (qtype) => {
         const data = await queryDNS(name, qtype, opts);
         if (data && data.Status === 3) return 0; // NXDOMAIN
@@ -755,18 +759,30 @@ export async function getSPFLookupTree(domain, path = new Set(), depth = 0, ctx 
 
             if (t.startsWith('include:')) {
                 node.lookups++;
-                nested.push({ type: 'include', target: t.substring(8) });
+                const target = t.substring(8);
+                if (target.includes('%{')) {
+                    node.children.push({ type: 'include', target, macro: true });
+                } else {
+                    nested.push({ type: 'include', target });
+                }
             } else if (t.startsWith('redirect=')) {
                 if (hasAll) continue;
                 node.lookups++;
-                nested.push({ type: 'redirect', target: t.substring(9) });
+                const target = t.substring(9);
+                if (target.includes('%{')) {
+                    node.children.push({ type: 'redirect', target, macro: true });
+                } else {
+                    nested.push({ type: 'redirect', target });
+                }
             } else if (t.startsWith('exists:')) {
                 node.lookups++;
-                node.children.push({ type: 'exists', target: t.substring(7) });
+                const target = t.substring(7);
+                node.children.push(target.includes('%{') ? { type: 'exists', target, macro: true } : { type: 'exists', target });
             } else if (SPF_LOOKUP_MECH.test(t)) {
                 node.lookups++;
                 const mech = t.split(/[:/]/)[0];
-                node.children.push({ type: mech, target: t.includes(':') ? t.substring(t.indexOf(':') + 1) : '(self)' });
+                const target = t.includes(':') ? t.substring(t.indexOf(':') + 1) : '(self)';
+                node.children.push(target.includes('%{') ? { type: mech, target, macro: true } : { type: mech, target });
             }
         }
 
@@ -775,7 +791,7 @@ export async function getSPFLookupTree(domain, path = new Set(), depth = 0, ctx 
         // compartido con el resto del árbol. El presupuesto se reparte AQUÍ, de forma
         // síncrona y antes de bajar a los hijos: cada nivel toma su parte antes que su
         // descendencia, así que el reparto no depende de qué respuesta llegue antes.
-        const probes = node.children.filter(c => SPF_VOID_PROBE_TYPES.has(c.type) && c.target !== '(self)');
+        const probes = node.children.filter(c => SPF_VOID_PROBE_TYPES.has(c.type) && c.target !== '(self)' && !c.macro);
         const budgeted = probes.slice(0, Math.max(0, ctx.probeBudget));
         ctx.probeBudget -= budgeted.length;
         const probing = Promise.all(budgeted.map(async (child) => {
@@ -802,28 +818,80 @@ export async function getSPFLookupTree(domain, path = new Set(), depth = 0, ctx 
     return node;
 }
 
-// Resuelve todas las IPs (IPv4 e IPv6) de un host.
-export async function getIPAddresses(host, opts = {}) {
+/**
+ * Comprueba si una IP pertenece a un rango privado, loopback, CGNAT o link-local no enrutable en Internet.
+ * @param {string} ip
+ * @returns {boolean}
+ */
+export function isNonRoutableIp(ip) {
+    if (typeof ip !== 'string' || !ip) return false;
+    const clean = ip.trim().toLowerCase();
+    if (clean.includes(':')) {
+        return clean === '::1' || clean === '::' || clean.startsWith('fc') || clean.startsWith('fd') || clean.startsWith('fe80:');
+    }
+    const parts = clean.split('.').map(Number);
+    if (parts.length !== 4 || parts.some(Number.isNaN)) return false;
+    const [a, b] = parts;
+    return (
+        a === 0 ||
+        a === 10 ||
+        a === 127 ||
+        (a === 100 && b >= 64 && b <= 127) ||
+        (a === 169 && b === 254) ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168)
+    );
+}
+
+/**
+ * Resuelve IPs (A y AAAA) y detecta si un host (p. ej. MX) es un CNAME, no resuelve o usa IPs privadas.
+ * Reutiliza las mismas consultas A/AAAA que `getIPAddresses`, sin tráfico adicional.
+ * @param {string} host
+ * @param {object} [opts]
+ * @returns {Promise<{ ips: string[], cname: string|null, unresolved: boolean, hasPrivateIp: boolean }>}
+ */
+export async function getHostNetworkInfo(host, opts = {}) {
     const ips = [];
+    let cname = null;
+    let failed = false;
     try {
         const [aData, aaaaData] = await Promise.all([
             queryDNS(host, 'A', opts).catch(() => null),
             queryDNS(host, 'AAAA', opts).catch(() => null)
         ]);
-        if (aData && aData.Answer) {
-            for (const a of aData.Answer) {
-                if (a.type === 1 && a.data) ips.push(a.data);
-            }
-        }
-        if (aaaaData && aaaaData.Answer) {
-            for (const a of aaaaData.Answer) {
-                if (a.type === 28 && a.data) ips.push(a.data);
+        if (!aData && !aaaaData) {
+            failed = true;
+        } else {
+            for (const res of [aData, aaaaData]) {
+                if (!res || !res.Answer) continue;
+                for (const a of res.Answer) {
+                    if (a.type === 5 && a.data && !cname) {
+                        cname = String(a.data).replace(/\.$/, '').toLowerCase();
+                    }
+                    if ((a.type === 1 || a.type === 28) && a.data) {
+                        ips.push(a.data);
+                    }
+                }
             }
         }
     } catch (e) {
+        failed = true;
         _warn('Failed to resolve IPs for %s', host, e);
     }
-    return [...new Set(ips)];
+    const uniqueIps = [...new Set(ips)];
+    const validHost = typeof host === 'string' && host !== '' && host !== '.';
+    return {
+        ips: uniqueIps,
+        cname,
+        unresolved: !failed && validHost && uniqueIps.length === 0 && !cname,
+        hasPrivateIp: uniqueIps.some(isNonRoutableIp)
+    };
+}
+
+// Resuelve todas las IPs (IPv4 e IPv6) de un host.
+export async function getIPAddresses(host, opts = {}) {
+    const info = await getHostNetworkInfo(host, opts);
+    return info.ips;
 }
 
 // Compat: devuelve la primera IP (preferentemente IPv4).
@@ -1145,7 +1213,7 @@ export async function getSRV(domain, opts = {}) {
         { key: 'imaps', record: `_imaps._tcp.${domain}` },
         { key: 'submission', record: `_submission._tcp.${domain}` }
     ];
-    
+
     await Promise.all(checks.map(async check => {
         try {
             const data = await queryDNS(check.record, 'SRV', opts);
@@ -1166,7 +1234,7 @@ export async function getSRV(domain, opts = {}) {
             _warn('Failed to query SRV for %s', check.record, e);
         }
     }));
-    
+
     return srvRecords;
 }
 
@@ -1536,25 +1604,39 @@ export async function checkLookalikes(candidates, baseline, opts = {}) {
 export async function checkMailSubdomains(names, opts = {}) {
     let unresolved = 0;
     const rows = await Promise.all((names || []).map(async (name) => {
-        const [spf, mx, dmarc] = await Promise.allSettled([
+        const [spf, mx, dmarc, cnameRes] = await Promise.allSettled([
             getSPF(name, opts),
             getMX(name, opts),
-            discoverDmarcPolicy(name, opts)
+            discoverDmarcPolicy(name, opts),
+            queryDNS(name, 'CNAME', opts)
         ]);
-        if (spf.status === 'rejected' && mx.status === 'rejected') {
+        const cnameAnswer = cnameRes.status === 'fulfilled' && cnameRes.value && cnameRes.value.Answer
+            ? cnameRes.value.Answer.find(a => a.type === 5 && a.data)
+            : null;
+        const cname = cnameAnswer ? String(cnameAnswer.data).replace(/\.$/, '').toLowerCase() : null;
+        if (!cname && spf.status === 'rejected' && mx.status === 'rejected') {
             unresolved++;
             return null;
+        }
+        let cnameNxdomain = false;
+        if (cname) {
+            const targetRes = await queryDNS(cname, 'A', opts).catch(() => null);
+            cnameNxdomain = Boolean(targetRes && targetRes.Status === 3);
         }
         const row = classifyMailSubdomain(name, {
             spf: spf.status === 'fulfilled' ? spf.value.record : null,
             mx: mx.status === 'fulfilled' ? mx.value.map(r => r.host) : [],
             dmarc: dmarc.status === 'fulfilled' ? dmarc.value : null,
-            dmarcUnavailable: dmarc.status === 'rejected'
+            dmarcUnavailable: dmarc.status === 'rejected',
+            cname,
+            cnameNxdomain
         });
-        return row.sends || row.receives ? row : null;
+        return row.sends || row.receives || row.danglingCname ? row : null;
     }));
     if (opts.signal && opts.signal.aborted) throw abortError();
     const found = rows.filter(Boolean)
-        .sort((a, b) => (Number(b.spoofable === true) - Number(a.spoofable === true)) || a.name.localeCompare(b.name));
+        .sort((a, b) => (Number(b.danglingCname === true) - Number(a.danglingCname === true))
+            || (Number(b.spoofable === true) - Number(a.spoofable === true))
+            || a.name.localeCompare(b.name));
     return { checked: (names || []).length, found, unresolved };
 }

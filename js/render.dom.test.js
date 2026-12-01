@@ -2,7 +2,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { renderResults } from './ui.js';
 import { analyze, calculateScoreAndFindings } from './analyzer.js';
-import { generateReportHTML } from './export.js';
+import { generateReportHTML, generateReportMarkdown } from './export.js';
+import { renderMailSubdomains } from './ui/mailSubdomainsPanel.js';
 import { state } from './state.js';
 import { saveSettings, DEFAULT_SETTINGS } from './settings.js';
 
@@ -601,5 +602,100 @@ describe('filtro de entrada: el gateway del MX manda sobre el proveedor del SPF'
         renderResults('acme.com', mxSpfResult(['acme-com.mail.protection.outlook.com'], 'v=spf1 include:_spf.google.com -all', 'acme.com'));
         expect(inboundBlock().value).toBe('Microsoft 365');
         expect(inboundBlock().detail).toBe('MX apunta a acme-com.mail.protection.outlook.com');
+    });
+});
+
+describe('v5.3: DKIM/DANE, árbol SPF void/macro/coste, MX IP/ASN, subdominios takeover y export Markdown', () => {
+    beforeEach(buildDom);
+
+    it('renderiza detalles DKIM (algoritmo, bits, CNAME), DANE decodificado, void/macro SPF y MX con IP/ASN', () => {
+        const result = analyze(
+            [{ priority: 10, host: 'mx1.acme.com' }],
+            'v=spf1 include:_spf.google.com a:dead.acme.com exists:%{i}.spf.acme.com -all',
+            'v=DMARC1; p=reject; rua=mailto:dmarc@acme.com',
+            {
+                domain: 'acme.com',
+                daneRecords: {
+                    'mx1.acme.com': ['3 1 1 2BB183AF5F22'],
+                    validated: { 'mx1.acme.com': true }
+                },
+                dnssec: { signed: true, hasDnskey: true, ad: true, validationKnown: true }
+            }
+        );
+        result.spfLookups = 5;
+        result.spfTree = {
+            domain: 'acme.com',
+            record: 'v=spf1 include:_spf.google.com a:dead.acme.com exists:%{i}.spf.acme.com -all',
+            lookups: 5,
+            error: null,
+            children: [
+                { type: 'include', target: '_spf.google.com', tree: { domain: '_spf.google.com', record: 'v=spf1 include:_netblocks.google.com ~all', lookups: 2, error: null, children: [] } },
+                { type: 'a', target: 'dead.acme.com', void: true },
+                { type: 'exists', target: '%{i}.spf.acme.com', macro: true }
+            ]
+        };
+        result.dkimRecords = {
+            records: [{ selector: 's1', record: 'v=DKIM1; k=ed25519; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', cname: 's1.domainkey.sendgrid.net' }],
+            errors: []
+        };
+        result.mxDetails = {
+            'mx1.acme.com': { ips: ['198.51.100.10'], cname: 'cname-target.acme.com', unresolved: false, hasPrivateIp: false }
+        };
+        result.ipIntel = {
+            '198.51.100.10': { ip: '198.51.100.10', asn: '64500', asName: 'ACME-NET', country: 'ES' }
+        };
+        result.scoreCard = calculateScoreAndFindings(result);
+        renderResults('acme.com', result);
+
+        expect(document.getElementById('mx-body').textContent).toContain('198.51.100.10 · AS64500 ACME-NET (ES)');
+        expect(document.getElementById('mx-body').textContent).toContain('CNAME → cname-target.acme.com');
+        expect(document.getElementById('dkim-body').textContent).toContain('Ed25519');
+        expect(document.getElementById('dkim-body').textContent).toContain('s1.domainkey.sendgrid.net');
+        expect(document.getElementById('advanced-dns-body').textContent).toContain('DANE-EE · SPKI · SHA-256');
+        expect(document.getElementById('advanced-dns-body').textContent).toContain('DNSSEC validado');
+        expect(document.getElementById('spf-tree-body').textContent).toContain('+3');
+        expect(document.getElementById('spf-tree-body').textContent).toContain('Void');
+        expect(document.getElementById('spf-tree-body').textContent).toContain('Macro');
+        expect(document.querySelector('[data-scroll-panel]')).not.toBeNull();
+
+        state.currentDomain = 'acme.com';
+        state.currentResult = result;
+        const md = generateReportMarkdown();
+        expect(md).toContain('# ');
+        expect(md).toContain('Ed25519');
+        expect(md).toContain('DANE-EE · SPKI · SHA-256');
+        expect(md).toContain('198.51.100.10');
+        expect(md).toContain('+3 lookups');
+        expect(md).toContain('[Void]');
+    });
+
+    it('renderMailSubdomains muestra detalles SPF, takeover colgante y botón de auditoría manteniendo td:last-child', () => {
+        document.body.insertAdjacentHTML('beforeend', '<span id="mailsub-badge"></span><div id="mailsub-body"></div>');
+        renderMailSubdomains({
+            ctNames: 5,
+            checked: 2,
+            unresolved: 0,
+            found: [
+                {
+                    name: 'shop.acme.com',
+                    sends: true,
+                    receives: false,
+                    policy: 'reject',
+                    inherited: false,
+                    spoofable: false,
+                    spfServices: ['SendGrid'],
+                    spfQualifier: '~all',
+                    cname: 'acme.myshopify.com',
+                    danglingCname: true,
+                    takeoverProvider: 'Shopify'
+                }
+            ]
+        });
+        const body = document.getElementById('mailsub-body');
+        expect(body.textContent).toContain('SPF: SendGrid · ~all');
+        expect(body.textContent).toContain('CNAME → acme.myshopify.com (Shopify)');
+        expect(body.querySelector('tbody tr td:last-child').textContent).toContain('Takeover: Shopify');
+        expect(body.querySelector('[data-audit-domain="shop.acme.com"]')).not.toBeNull();
+        expect(document.getElementById('mailsub-badge').textContent).toContain('1 takeover');
     });
 });

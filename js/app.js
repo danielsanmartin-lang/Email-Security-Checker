@@ -22,6 +22,8 @@ let _runController = null;
 export function cancelAnalysis() {
     if (_runController) _runController.abort();
     _runController = null;
+    _runId++;
+    state.pendingBackground = false;
 }
 
 export async function runAnalysis(domain, dkimSelector = null) {
@@ -75,11 +77,31 @@ export async function runAnalysis(domain, dkimSelector = null) {
         renderResults(domain, result);
         showSection('results-section');
 
+        const bgIndicator = typeof document !== 'undefined' ? document.getElementById('bg-scan-indicator') : null;
+        const setPendingBg = (count) => {
+            state.pendingBackground = count > 0;
+            if (bgIndicator) bgIndicator.hidden = !state.pendingBackground;
+        };
+        const bgTasks = [
+            awarenessPromise,
+            lookalikePromise,
+            lookalikeCertsPromise,
+            lookalikeAgesPromise,
+            mailSubdomainsPromise,
+            mailHostingPromise
+        ];
+        let remaining = bgTasks.length;
+        setPendingBg(remaining);
+
         // Cada promesa de segundo plano guarda su dato en el result y repinta su panel,
         // pero solo si el usuario sigue viendo este mismo resultado.
         const whenCurrent = (promise, apply) => promise.then((value) => {
             if (isStale() || state.currentResult !== result) return;
             apply(value);
+        }).finally(() => {
+            if (isStale() || state.currentResult !== result) return;
+            remaining = Math.max(0, remaining - 1);
+            setPendingBg(remaining);
         });
         whenCurrent(awarenessPromise, (awarenessResult) => {
             result.awarenessResult = awarenessResult;

@@ -16,6 +16,8 @@ import { countText } from '../viewmodel.js';
 const fill = (text, values) => Object.entries(values)
     .reduce((acc, [k, v]) => acc.split(`{${k}}`).join(String(v)), String(text || ''));
 
+const AUDIT_ICON_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
+
 export function renderMailSubdomains(data) {
     const body = document.getElementById('mailsub-body');
     const badge = document.getElementById('mailsub-badge');
@@ -37,9 +39,15 @@ export function renderMailSubdomains(data) {
     }
 
     const spoofable = data.found.filter(f => f.spoofable === true).length;
+    const dangling = data.found.filter(f => f.danglingCname === true).length;
     if (badge) {
-        badge.textContent = spoofable > 0 ? countText(t, 'mailsub_badge_spoofable', spoofable) : t.mailsub_badge_ok;
-        badge.className = `panel__badge${spoofable > 0 ? ' panel__badge--warning' : ''}`;
+        if (dangling > 0) {
+            badge.textContent = countText(t, 'mailsub_badge_takeover', dangling);
+            badge.className = 'panel__badge panel__badge--danger';
+        } else {
+            badge.textContent = spoofable > 0 ? countText(t, 'mailsub_badge_spoofable', spoofable) : t.mailsub_badge_ok;
+            badge.className = `panel__badge${spoofable > 0 ? ' panel__badge--warning' : ''}`;
+        }
     }
     const intro = html`<p class="lookalike-intro">${fill(t.mailsub_intro, { names: data.ctNames, checked: data.checked })}</p>`;
     const unresolved = data.unresolved > 0
@@ -51,18 +59,29 @@ export function renderMailSubdomains(data) {
     }
 
     const rows = data.found.map((f) => {
-        const mail = [f.sends ? t.mailsub_sends : null, f.receives ? t.mailsub_receives : null].filter(Boolean).join(' · ');
+        const mail = [f.sends ? t.mailsub_sends : null, f.receives ? t.mailsub_receives : null].filter(Boolean).join(' · ') || '—';
+        const spfParts = [...(f.spfServices || []), f.spfQualifier || null].filter(Boolean);
+        const spfDetail = spfParts.length > 0
+            ? html`<div class="mailsub-spf-detail">SPF: ${spfParts.join(' · ')}</div>`
+            : raw('');
+        const cnameDetail = f.cname
+            ? html`<div class="mailsub-cname-detail">CNAME → ${breakableHost(f.cname)}${f.takeoverProvider ? ` (${f.takeoverProvider})` : ''}</div>`
+            : raw('');
         const policy = f.policy === 'unknown' ? '—' : f.policy;
         const status = f.spoofable === null
             ? html`<span class="tag tag--unknown lookalike-kind">${t.mailsub_unknown}</span>`
             : f.spoofable
                 ? html`<span class="tag tag--warning lookalike-kind">${t.mailsub_spoofable}</span>`
                 : html`<span class="tag tag--provider lookalike-kind">${t.mailsub_protected}</span>`;
+        const takeoverTag = f.danglingCname
+            ? html` <span class="tag tag--danger lookalike-kind mailsub-takeover-tag">${f.takeoverProvider ? fill(t.mailsub_takeover_provider, { provider: f.takeoverProvider }) : t.mailsub_dangling_cname}</span>`
+            : raw('');
+        const auditLabel = fill(t.audit_domain_title, { domain: f.name });
         return html`<tr>
-            <td class="lookalike-domain">${breakableHost(f.name)}</td>
-            <td>${mail}</td>
+            <td class="lookalike-domain">${breakableHost(f.name)}<button type="button" class="audit-inline-btn" data-audit-domain="${f.name}" title="${auditLabel}" aria-label="${auditLabel}">${raw(AUDIT_ICON_SVG)}</button></td>
+            <td><div>${mail}</div>${spfDetail}${cnameDetail}</td>
             <td class="lookalike-mx">${policy}${f.inherited ? html` <span class="lookalike-note">(${t.mailsub_inherited})</span>` : raw('')}</td>
-            <td>${status}</td>
+            <td>${status}${takeoverTag}</td>
         </tr>`;
     });
 

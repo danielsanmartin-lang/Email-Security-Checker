@@ -2,7 +2,7 @@
 // Panel de DNS avanzado: MTA-STS (incluida la cobertura de los MX), TLS-RPT, DNSSEC,
 // DANE, SRV, proveedor de DNS y tokens de verificación TXT.
 import { html, raw } from '../utils.js';
-import { mtaStsState, MTA_STS_STATE_VIEW, dnssecState } from '../viewmodel.js';
+import { mtaStsState, MTA_STS_STATE_VIEW, dnssecState, daneHostView } from '../viewmodel.js';
 
 export function renderAdvancedDNS(result, lang, t) {
     const body = document.getElementById('advanced-dns-body');
@@ -167,7 +167,7 @@ export function renderAdvancedDNS(result, lang, t) {
     let hasDane = false;
     if (result.daneRecords) {
         for (const mx in result.daneRecords) {
-            if (result.daneRecords[mx] && result.daneRecords[mx].length > 0) {
+            if (Array.isArray(result.daneRecords[mx]) && result.daneRecords[mx].length > 0) {
                 hasDane = true;
                 break;
             }
@@ -179,19 +179,24 @@ export function renderAdvancedDNS(result, lang, t) {
         <span class="advanced-dns-section__badge ${hasDane ? 'badge--success' : 'badge--neutral'}">${hasDane ? t.adv_dane_configured : t.adv_dane_not_configured}</span>
     </div>`;
     if (hasDane) {
-        let daneBody = '<div style="display:flex;flex-direction:column;gap:8px;">';
+        const daneItems = [];
         for (const mx in result.daneRecords) {
-            if (result.daneRecords[mx] && result.daneRecords[mx].length > 0) {
-                daneBody += html`<div class="info-block" style="margin-top:6px;">
-                    <div class="info-block__label">${mx}</div>
-                    <div class="panel__raw-record" style="font-size:11px;font-family:'JetBrains Mono',monospace;word-break:break-all;margin-top:4px;">
-                        ${result.daneRecords[mx].map((r, i) => html`${raw(i ? '<br>' : '')}${r}`)}
-                    </div>
-                </div>`;
-            }
+            const recs = result.daneRecords[mx];
+            if (!Array.isArray(recs) || recs.length === 0) continue;
+            const info = daneHostView(mx, recs, result, t);
+            const validationBadge = info.validationText
+                ? html` <span class="tag tag--${raw(info.validationTone)}">${info.validationText}</span>`
+                : raw('');
+            const parsedTags = html`<div class="dane-tlsa-decoded">${info.decoded.map(d => html`<span class="tag tag--${raw(d.valid ? 'provider' : 'danger')}">${d.summary}</span>`)}</div>`;
+            daneItems.push(html`<div class="info-block" style="margin-top:6px;">
+                <div class="info-block__label">${mx}${validationBadge}</div>
+                ${parsedTags}
+                <div class="panel__raw-record" style="font-size:11px;font-family:'JetBrains Mono',monospace;word-break:break-all;margin-top:4px;">
+                    ${recs.map((r, i) => html`${raw(i ? '<br>' : '')}${r}`)}
+                </div>
+            </div>`);
         }
-        daneBody += '</div>';
-        out += html`<div class="advanced-dns-section__body">${raw(daneBody)}</div>`;
+        out += html`<div class="advanced-dns-section__body"><div style="display:flex;flex-direction:column;gap:8px;">${daneItems}</div></div>`;
     } else {
         out += html`<div class="advanced-dns-section__body"><p class="no-data" style="font-size:13px;">${t.adv_dane_none}</p></div>`;
     }

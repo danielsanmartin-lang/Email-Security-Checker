@@ -204,7 +204,31 @@ describe('lookalikeSpfSenders y lookalikeMxProfile', () => {
         expect(lookalikeMxProfile(['aspmx.l.google.com'], 'a.com')).toEqual({ kind: 'mailbox', provider: 'Google Workspace' });
         expect(lookalikeMxProfile(['fwd1.porkbun.com', 'fwd2.porkbun.com'], 'a.com')).toEqual({ kind: 'forwarding' });
         expect(lookalikeMxProfile(['park-mx.above.com'], 'a.com')).toEqual({ kind: 'parking' });
+        expect(lookalikeMxProfile(['fwd1.porkbun.com', 'park-mx.above.com'], 'a.com')).toBeTruthy();
         // Un reenviador junto a un servidor cualquiera ya no es "solo reenvío".
         expect(lookalikeMxProfile(['fwd1.porkbun.com', 'mail.a.com'], 'a.com')).toEqual({ kind: 'server' });
+    });
+});
+
+describe('técnicas ampliadas de lookalike (affix, keyboard, idn_homoglyph)', () => {
+    it('genera afijos BEC, errores de teclado QWERTY y homoglifos IDN en Punycode', () => {
+        const list = generateLookalikes('acme.com', { max: 120 });
+        const byTech = (tech) => list.filter(x => x.technique === tech).map(x => x.domain);
+        expect(byTech('affix')).toContain('acme-pay.com');
+        expect(byTech('affix')).toContain('secure-acme.com');
+        expect(byTech('keyboard').length).toBeGreaterThan(0);
+        expect(byTech('idn_homoglyph').some(d => d.startsWith('xn--'))).toBe(true);
+    });
+
+    it('evalúa idn_homoglyph que puede enviar correo como riesgo alto', () => {
+        const r = assessLookalikeRisk({
+            domain: 'xn--cme-7ea.com',
+            technique: 'idn_homoglyph',
+            kind: 'mx',
+            mx: ['mail.evil.example'],
+            spf: 'v=spf1 mx -all',
+            ns: []
+        });
+        expect(r.level).toBe('high');
     });
 });

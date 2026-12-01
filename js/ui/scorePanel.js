@@ -3,7 +3,7 @@
 import { html, raw } from '../utils.js';
 import { translations } from '../i18n.js';
 import { getLanguage } from '../lang.js';
-import { resolveFindingText, postureText, filteringText, filteringTone, benchmarkText } from '../viewmodel.js';
+import { resolveFindingText, postureText, filteringText, filteringTone, benchmarkText, findingTargetPanel } from '../viewmodel.js';
 
 export function renderScorePanel(result) {
     const lang = getLanguage();
@@ -85,11 +85,17 @@ export function renderScorePanel(result) {
                 }
                 
                 const text = resolveFindingText(t, f);
+                const targetPanel = findingTargetPanel(f.key);
 
-                return html`<div class="finding-item">
-                    <div class="finding-item__icon">${raw(svgIcon)}</div>
-                    <span class="finding-item__text">${text}</span>
-                </div>`;
+                return targetPanel
+                    ? html`<div class="finding-item finding-item--link" data-scroll-panel="${targetPanel}" role="button" tabindex="0" title="${t.finding_jump_hint || ''}">
+                        <div class="finding-item__icon">${raw(svgIcon)}</div>
+                        <span class="finding-item__text">${text}</span>
+                    </div>`
+                    : html`<div class="finding-item">
+                        <div class="finding-item__icon">${raw(svgIcon)}</div>
+                        <span class="finding-item__text">${text}</span>
+                    </div>`;
             })}`;
         }
     }
