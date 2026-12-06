@@ -248,13 +248,6 @@ export function classifyMailHosting(signals = {}) {
     }
     if (googleDkim && platform === 'unknown') platform = 'google';
 
-    // --- 2b. Tenant de Microsoft Entra (descubrimiento OIDC) ------------------------
-    // Que el dominio esté verificado en un tenant de Entra solo dice que la organización
-    // usa ALGÚN servicio de Microsoft (Azure, Teams, Power BI…): google.com tiene uno. Por
-    // eso refuerza una pista de nube que ya existía y nunca la sostiene sola.
-    const entra = entraTenant && entraTenant.status === 'found' && entraTenant.id ? entraTenant : null;
-    if (entra) push(cloud, 'entra_tenant', entra.id);
-
     // --- 3. MX: aporta al eje del buzón solo cuando es un proveedor, no un gateway --
     for (const id of mxIds) {
         if (id.type === 'self') {
@@ -275,6 +268,16 @@ export function classifyMailHosting(signals = {}) {
             }
         }
     }
+
+    // --- 3b. Tenant de Microsoft Entra (descubrimiento OIDC) ------------------------
+    // Que el dominio esté verificado en un tenant de Entra solo dice que la organización
+    // usa ALGÚN servicio de Microsoft (Azure, Teams, Power BI…): google.com tiene uno. Por
+    // eso refuerza una pista de nube que ya existía, nunca la sostiene sola, y NO suma
+    // confianza cuando los buzones ya están identificados en otro proveedor (Google, Zoho…).
+    const otherCloudProvider = platform === 'google'
+        || (platform === 'cloud' && mxIds.some(id => id.type === 'provider' && !/microsoft|outlook|office 365/i.test(id.name || '')));
+    const entra = entraTenant && entraTenant.status === 'found' && entraTenant.id ? entraTenant : null;
+    if (entra && !otherCloudProvider) push(cloud, 'entra_tenant', entra.id);
 
     // --- 4. Señales de refuerzo ----------------------------------------------------
     // DANE: solo cuenta si el TLSA está en un MX PROPIO. Microsoft 365 sí publica TLSA en

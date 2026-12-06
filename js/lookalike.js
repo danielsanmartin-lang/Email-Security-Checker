@@ -18,6 +18,7 @@
  */
 import { extractRootDomain, isSameOrSubdomain } from './utils.js';
 import { identifyMX, identifySPFService } from './analyzer.js';
+import { KB } from './knowledge.js';
 import { parseSPF } from './parsers.js';
 import { RECENT_CERT_DAYS } from './ct.js';
 
@@ -206,18 +207,123 @@ const SHARED_NS = [
 ];
 const isShared = (patterns) => (h) => patterns.some(re => re.test(h));
 
+// Servicios agregadores públicos de informes DMARC: muchos clientes sin relación entre
+// sí envían sus RUA a estos dominios (p. ej. dmarc_rua@emaildefense.proofpoint.com), así
+// que compartirlos NO prueba propiedad común.
+const EXTRA_SHARED_DMARC_REPORTERS = [
+    'sdmarc.net', 'dmarcly.com', 'dmarcadvisor.com', 'mailhardener.com',
+    'fraudmarc.com', 'dmarcreport.com', 'skysnag.com', 'sendmarc.com',
+    'dmarcanalyzer.com', 'cloudflare.com', 'dmarc-reports.cloudflare.net',
+    'redmarcian.com'
+];
+
+const FREEMAIL_DOMAINS = new Set([
+    'gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'live.com',
+    'yahoo.com', 'icloud.com', 'me.com', 'proton.me', 'protonmail.com',
+    'gmx.com', 'gmx.de', 'gmx.net', 'web.de', 'fastmail.com', 'zoho.com',
+    'aol.com', 'mail.com'
+]);
+
+function isSharedDmarcReporter(host) {
+    const h = norm(host);
+    if (!h) return true;
+    const kbPatterns = (KB.dmarc_reporters || []).map(e => norm(e.pattern)).filter(Boolean);
+    for (const pat of [...kbPatterns, ...EXTRA_SHARED_DMARC_REPORTERS]) {
+        if (h === pat || h.endsWith(`.${pat}`)) return true;
+    }
+    return false;
+}
+
 /**
- * Clasifica una variante ya resuelta.
- *   own        — probablemente del propio dominio (registro defensivo): sus MX son los
- *                del auditado (y no los que comparte todo cliente de Google, Zoho…) o
- *                cuelgan de él, sus NS son los mismos (y no los de un registrador), o su SPF o su DMARC
- *                apuntan al auditado (`links`, ver ownershipLinks)
- *   mx         — sin vínculo visible con el auditado y con MX: puede recibir correo
- *   registered — registrada, sin MX que entregue
- * @param {{ mx: string[], ns: string[], links?: string[] }} lookalike
- * @param {{ domain: string, mx: string[], ns: string[] }} baseline el dominio auditado
+ * Direcciones `mailto:` de informes DMARC (rua/ruf) que NO pertenecen a agregadores
+ * públicos compartidos. Si dos dominios envían sus informes DMARC al mismo buzón o al
+ * mismo dominio de informes corporativo (p. ej. `dmarc@zepo.dev`), comparten propietario.
+ * @param {string[]} dmarcRecords TXT de _dmarc.<dominio>
+ * @returns {string[]} direcciones normalizadas `local@dominio`
  */
-export function classifyLookalike({ mx = [], ns = [], links = [] } = {}, baseline = {}) {
+export function extractDmarcReportAddrs(dmarcRecords = []) {
+    const out = [];
+    for (const txt of Array.isArray(dmarcRecords) ? dmarcRecords : []) {
+        if (!/^v=DMARC1\b/i.test(String(txt || '').trim())) continue;
+        for (const m of String(txt).matchAll(/mailto:([^@\s,;!]+)@([^\s,;!]+)/gi)) {
+            const local = m[1].toLowerCase();
+            const host = norm(m[2]);
+            if (!local || !host || isSharedDmarcReporter(host)) continue;
+            out.push(`${local}@${host}`);
+        }
+    }
+    return [...new Set(out)];
+}
+
+// Prefijos de verificación de propiedad en TXT con valores de alta entropía ligados a una
+// cuenta concreta (Google Search Console, Microsoft 365, Atlassian, DocuSign…). Dos
+// organizaciones distintas no publican el mismo token exacto.
+const VERIFICATION_TOKEN_PREFIXES = [
+    'google-site-verification',
+    'atlassian-domain-verification',
+    'facebook-domain-verification',
+    'apple-domain-verification',
+    'adobe-idp-site-verification',
+    'docusign',
+    'stripe-verification',
+    'slack-domain-verification',
+    'notion-domain-verification',
+    'miro-verification',
+    'dropbox-domain-verification',
+    'box-domain-verification',
+    'zoom-domain-verification',
+    'duo_sso_verification',
+    'cisco-ci-domain-verification',
+    'have-i-been-pwned-verification',
+    'globalsign-domain-verification',
+    'openai-domain-verification',
+    'anthropic-domain-verification',
+    'hubspot-developer-verification'
+];
+
+/**
+ * Extrae tokens de verificación de propiedad TXT normalizados (`prefijo=valor`) con
+ * suficiente entropía para identificar dos dominios bajo la misma cuenta.
+ * @param {string[]} txtRecords TXT del ápex del dominio
+ * @returns {string[]}
+ */
+export function extractVerificationTokens(txtRecords = []) {
+    const out = [];
+    for (const raw of Array.isArray(txtRecords) ? txtRecords : []) {
+        const txt = String(raw || '').trim();
+        if (!txt) continue;
+        const eq = txt.indexOf('=');
+        if (eq <= 0) continue;
+        const prefix = txt.slice(0, eq).trim().toLowerCase();
+        const val = txt.slice(eq + 1).trim();
+        if (!val || /\s/.test(val)) continue;
+        if (prefix === 'ms') {
+            if (/^ms\d{6,}$/i.test(val) || /^[a-z0-9]{10,}$/i.test(val)) {
+                out.push(`ms=${val.toLowerCase()}`);
+            }
+            continue;
+        }
+        if (val.length >= 16 && VERIFICATION_TOKEN_PREFIXES.includes(prefix)) {
+            out.push(`${prefix}=${val}`);
+        }
+    }
+    return [...new Set(out)];
+}
+
+/**
+ * Motivo por el que una variante se vincula al dominio auditado como propia, o null si no
+ * hay vínculo suficiente.
+ *   'mx'           — mismos MX no compartidos o bajo el dominio auditado
+ *   'ns'           — mismo juego de NS no compartido o bajo el dominio auditado
+ *   'link'         — SPF redirect= o DMARC rua/ruf apuntando al dominio auditado
+ *   'dmarc_shared' — mismo destino de informes DMARC corporativo (no agregador público)
+ *   'txt_token'    — mismo token de verificación TXT de propiedad
+ * @returns {'mx'|'ns'|'link'|'dmarc_shared'|'txt_token'|null}
+ */
+export function lookalikeOwnershipReason(
+    { mx = [], ns = [], links = [], dmarcAddrs = [], txtTokens = [] } = {},
+    baseline = {}
+) {
     const mxHosts = mx.map(norm).filter(isDeliverableMx);
     const nsHosts = ns.map(norm).filter(Boolean);
     const base = norm(baseline.domain);
@@ -228,14 +334,51 @@ export function classifyLookalike({ mx = [], ns = [], links = [] } = {}, baselin
     // Mismos MX solo cuenta si alguno es de este cliente y no un MX que comparte todo el mundo.
     const sameMx = mxHosts.length > 0 && mxHosts.every(h => baseMx.has(h) || underBase(h))
         && mxHosts.some(h => underBase(h) || !isShared(SHARED_MX)(h));
+    if (sameMx) return 'mx';
+
     const sortedNs = [...new Set(nsHosts)].sort();
     const sameNs = sortedNs.length > 0 && (
         (sortedNs.length === baseNs.length && sortedNs.every((h, i) => h === baseNs[i])
             && !sortedNs.every(isShared(SHARED_NS)))
         || sortedNs.every(underBase)
     );
-    const linked = links.some(underBase);
-    if (sameMx || sameNs || linked) return 'own';
+    if (sameNs) return 'ns';
+
+    if (links.some(underBase)) return 'link';
+
+    const baseDmarc = (baseline.dmarcAddrs || []).filter(Boolean);
+    if (dmarcAddrs.length > 0 && baseDmarc.length > 0) {
+        const baseAddrSet = new Set(baseDmarc);
+        const baseDomainSet = new Set(
+            baseDmarc.map(a => a.split('@')[1]).filter(h => h && !FREEMAIL_DOMAINS.has(h))
+        );
+        const sharedDmarc = dmarcAddrs.some((addr) => {
+            if (baseAddrSet.has(addr)) return true;
+            const host = addr.split('@')[1];
+            return !!host && !FREEMAIL_DOMAINS.has(host) && baseDomainSet.has(host);
+        });
+        if (sharedDmarc) return 'dmarc_shared';
+    }
+
+    const baseTokens = new Set((baseline.txtTokens || []).filter(Boolean));
+    if (txtTokens.length > 0 && baseTokens.size > 0 && txtTokens.some(tok => baseTokens.has(tok))) {
+        return 'txt_token';
+    }
+
+    return null;
+}
+
+/**
+ * Clasifica una variante ya resuelta.
+ *   own        — probablemente del propio dominio (registro defensivo): ver lookalikeOwnershipReason
+ *   mx         — sin vínculo visible con el auditado y con MX: puede recibir correo
+ *   registered — registrada, sin MX que entregue
+ * @param {{ mx: string[], ns: string[], links?: string[], dmarcAddrs?: string[], txtTokens?: string[] }} lookalike
+ * @param {{ domain: string, mx: string[], ns: string[], dmarcAddrs?: string[], txtTokens?: string[] }} baseline el dominio auditado
+ */
+export function classifyLookalike(lookalike = {}, baseline = {}) {
+    if (lookalikeOwnershipReason(lookalike, baseline)) return 'own';
+    const mxHosts = (lookalike.mx || []).map(norm).filter(isDeliverableMx);
     return mxHosts.length ? 'mx' : 'registered';
 }
 
@@ -314,7 +457,12 @@ export function lookalikeSpfSenders(spf, mxKind) {
  *          `reasons` en orden de peso, neutros de idioma (los traduce el viewmodel)
  */
 export function assessLookalikeRisk(f) {
-    if (f.kind === 'own') return { level: 'own', reasons: [{ key: 'own' }] };
+    if (f.kind === 'own') {
+        const key = f.ownReason === 'dmarc_shared' ? 'own_dmarc'
+            : f.ownReason === 'txt_token' ? 'own_txt'
+                : 'own';
+        return { level: 'own', reasons: [{ key }] };
+    }
     if (f.kind !== 'mx') return { level: 'low', reasons: [{ key: 'no_mx' }] };
 
     const reasons = [];

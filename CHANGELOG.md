@@ -3,15 +3,48 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/)
 y [Versionado Semántico](https://semver.org/lang/es/).
 
-## [Sin publicar]
+## [5.5.0] - 2026-12-06
+
+### Añadido
+
+- **Detección ampliada de dominios parecidos propios (`dmarc_shared` y `txt_token`)**
+  en `js/lookalike.js`, `js/api.js` y `js/analysis.js` sin añadir consultas DNS extra:
+  reconoce como propios los parecidos que comparten con el auditado un destino de informes
+  DMARC corporativo (excluyendo agregadores públicos de `KB.dmarc_reporters` y dominios
+  freemail salvo coincidencia exacta) o un token TXT de verificación de propiedad idéntico
+  de alta entropía (`google-site-verification=`, `MS=`, `atlassian-domain-verification=`…),
+  mostrando el motivo concreto en la UI y los informes.
+- **Conflicto de `_autodiscover._tcp` SRV frente a la plataforma de buzón**
+  (`detectAutodiscoverSrvConflict` en `js/analyzer.js`): emite un aviso (`warning`) cuando
+  el SRV apunta a un tercero ajeno a la plataforma cloud confirmada (Microsoft 365 o Google
+  Workspace) y no pertenece al propio dominio o marca (p. ej. restos de cPanel/hosting).
+- **Higiene y superficie completa en SPF:**
+  - `collectSpfDuplicateIncludes()` detecta `include:` evaluados varias veces en el árbol
+    SPF y cuenta los lookups desperdiciados (`info`, o `warning` con ≥ 8 lookups).
+  - La superficie de envío (`senderSurface`) incluye también rangos e IPs literales
+    directas (`ip4:`/`ip6:` autorizados).
+  - `identifySPFService()` reconoce `include:` desconocidos que comparten marca con el
+    dominio auditado (`sameBrand`, etiquetados como «Dominio propio / marca»).
+- **Aviso «Listo para activar enforcement» con nota proyectada (`enforcementReady`):**
+  mantiene el techo de `45 (D)` cuando DMARC está en monitorización, pero si SPF, DKIM e
+  informes RUA ya están sanos calcula e informa la nota exacta que alcanzaría el dominio
+  solo pasando a `p=reject`, en la tarjeta, el desglose, la metodología y los informes.
 
 ### Cambiado
 
 - El panel «Ataques más probables» pasa a llamarse **«Posibles ataques a los que está
   expuesto»** (en, de: equivalentes), con una introducción menos tajante.
+- **Pastilla de postura en `p=quarantine`:** conserva `posture.key = 'protected'` pero
+  se muestra como **«Protegido (cuarentena)»** (en: *Protected (quarantine)*, de:
+  *Geschützt (Quarantäne)*) para alinearse con el aviso de riesgo medio en *Posibles
+  ataques* sin cambiar la nota.
 
 ### Corregido
 
+- **El tenant de Microsoft Entra ya no infla la confianza de buzones de otro proveedor**
+  (`js/mailHosting.js`): cuando los buzones están confirmados en Google Workspace, Zoho u
+  otro proveedor distinto de Microsoft, `entraTenant` se conserva como dato informativo
+  sin sumar peso a la confianza de la plataforma de buzón.
 - **El buzón manda sobre un dominio «gestionado» en Microsoft.** Un dominio dado de alta
   en un tenant de Microsoft con los buzones en Google Workspace salía con la página falsa
   de Microsoft 365 como ataque; ahora sale la de Google. Con correo en servidor propio u

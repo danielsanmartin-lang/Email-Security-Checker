@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { generateLookalikes, classifyLookalike, ownershipLinks, isDeliverableMx, assessLookalikeRisk, lookalikeSpfSenders, lookalikeMxProfile } from './lookalike.js';
+import { generateLookalikes, classifyLookalike, lookalikeOwnershipReason, ownershipLinks, extractDmarcReportAddrs, extractVerificationTokens, isDeliverableMx, assessLookalikeRisk, lookalikeSpfSenders, lookalikeMxProfile } from './lookalike.js';
 
 describe('generateLookalikes', () => {
     const domains = (list) => list.map(c => c.domain);
@@ -245,5 +245,73 @@ describe('técnicas ampliadas de lookalike (affix, keyboard, idn_homoglyph)', ()
             ns: []
         });
         expect(r.level).toBe('high');
+    });
+});
+
+describe('vínculo de propiedad por DMARC compartido y tokens TXT', () => {
+    it('extractDmarcReportAddrs ignora agregadores públicos compartidos y conserva destinos propios', () => {
+        const addrs = extractDmarcReportAddrs([
+            'v=DMARC1; p=quarantine; rua=mailto:a.n7ges0vy@sdmarc.net,mailto:dmarc@zepo.dev!10m,mailto:dmarc_rua@emaildefense.proofpoint.com'
+        ]);
+        expect(addrs).toEqual(['dmarc@zepo.dev']);
+    });
+
+    it('un parecido con el mismo destino de informes DMARC corporativo se marca como propio (dmarc_shared)', () => {
+        const baseline = {
+            domain: 'zepo.app',
+            mx: ['aspmx.l.google.com'],
+            ns: ['ns-200.awsdns-25.com'],
+            dmarcAddrs: ['dmarc@zepo.dev'],
+            txtTokens: []
+        };
+        const candidate = {
+            mx: ['aspmx.l.google.com'],
+            ns: ['ns-1608.awsdns-09.co.uk'],
+            dmarcAddrs: extractDmarcReportAddrs(['v=DMARC1; p=quarantine; rua=mailto:dmarc@zepo.dev'])
+        };
+        expect(lookalikeOwnershipReason(candidate, baseline)).toBe('dmarc_shared');
+        expect(classifyLookalike(candidate, baseline)).toBe('own');
+        expect(assessLookalikeRisk({ kind: 'own', ownReason: 'dmarc_shared', mx: candidate.mx })).toEqual({
+            level: 'own',
+            reasons: [{ key: 'own_dmarc' }]
+        });
+    });
+
+    it('un parecido con otro destinatario en un proveedor gratuito NO se marca como propio por compartir dominio freemail', () => {
+        const baseline = { domain: 'acme.com', mx: [], ns: [], dmarcAddrs: ['sec@gmail.com'], txtTokens: [] };
+        expect(classifyLookalike({ mx: ['mx.evil.example'], dmarcAddrs: ['otro@gmail.com'] }, baseline)).toBe('mx');
+        // Exactamente la misma dirección sí vincula.
+        expect(lookalikeOwnershipReason({ mx: ['mx.evil.example'], dmarcAddrs: ['sec@gmail.com'] }, baseline)).toBe('dmarc_shared');
+    });
+
+    it('un parecido con un token de verificación TXT idéntico se marca como propio (txt_token)', () => {
+        const token = 'google-site-verification=b_1ExiDtHPFyeUZZLDDQ3wN5-svPKtgn99ZMZSLjfBM';
+        const baseline = {
+            domain: 'eurofragance.com',
+            mx: ['mxa-008dc701.gslb.pphosted.com'],
+            ns: ['ns1.phdns.es'],
+            dmarcAddrs: [],
+            txtTokens: extractVerificationTokens([token, 'MS=ms89636887'])
+        };
+        const candidate = {
+            mx: ['spool.mail.gandi.net'],
+            ns: ['ns-91-c.gandi.net'],
+            txtTokens: extractVerificationTokens([token])
+        };
+        expect(lookalikeOwnershipReason(candidate, baseline)).toBe('txt_token');
+        expect(classifyLookalike(candidate, baseline)).toBe('own');
+        expect(assessLookalikeRisk({ kind: 'own', ownReason: 'txt_token', mx: candidate.mx })).toEqual({
+            level: 'own',
+            reasons: [{ key: 'own_txt' }]
+        });
+    });
+
+    it('extractVerificationTokens descarta tokens cortos o sin prefijo conocido', () => {
+        expect(extractVerificationTokens([
+            'google-site-verification=corto',
+            'otro-prefijo=12345678901234567890',
+            'MS=ms123',
+            'MS=ms89636887'
+        ])).toEqual(['ms=ms89636887']);
     });
 });

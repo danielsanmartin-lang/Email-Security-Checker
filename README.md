@@ -262,7 +262,16 @@ Every push/PR runs in CI through GitHub Actions:
 
 > Details of recent versions now live in **[CHANGELOG.md](CHANGELOG.md)** (Keep a Changelog format, written in Spanish). The long history is kept below for compatibility.
 
-### v5.4.0 — Sign-in, spoofing and most likely attacks (current)
+### v5.5.0 — Sharper verdicts: lookalike ownership, SPF hygiene, SRV conflicts & enforcement readiness (current)
+
+See **[CHANGELOG.md](CHANGELOG.md)**. In short: defensive lookalikes are also linked via shared
+corporate DMARC reporting destinations and identical TXT verification tokens; Microsoft Entra
+tenants no longer inflate mailbox confidence for other cloud providers; conflicting
+`_autodiscover._tcp` SRV records, duplicate SPF includes, direct SPF IPs and own-brand includes
+are surfaced; monitoring-only domains with healthy SPF/DKIM/RUA show their projected `p=reject`
+score; and `p=quarantine` displays as *Protected (quarantine)*.
+
+### v5.4.0 — Sign-in, spoofing and most likely attacks
 
 See **[CHANGELOG.md](CHANGELOG.md)**. In short: Microsoft 365 sign-in as managed or federated
 (and with which identity provider), a plain-language spoofing card above DMARC, and a "most

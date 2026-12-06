@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { analyze, extractRootDomain, calculateScoreAndFindings, collectSpfDomains, collectSpfTreeIssues, detectSecurityLayers, classifyInboundFilter, identifyTXTVerifications, identifyMX, isSameBrand, letterGrade, GRADE_BANDS, NO_ENFORCEMENT_CAP, UNVERIFIED_CAP } from './analyzer.js';
+import { analyze, extractRootDomain, calculateScoreAndFindings, collectSpfDomains, collectSpfTreeIssues, collectSpfDuplicateIncludes, detectAutodiscoverSrvConflict, identifySPFService, detectSecurityLayers, classifyInboundFilter, identifyTXTVerifications, identifyMX, isSameBrand, letterGrade, GRADE_BANDS, NO_ENFORCEMENT_CAP, UNVERIFIED_CAP } from './analyzer.js';
 
 describe('collectSpfDomains', () => {
     it('aplana includes/redirects de todo el árbol SPF', () => {
@@ -1605,5 +1605,173 @@ describe('reclassifyMailHosting (nombres de Certificate Transparency, v5.2)', ()
 
     it('la entrada guardada no aparece al recorrer el result', () => {
         expect(Object.keys(base())).not.toContain('mailHostingInput');
+    });
+});
+
+describe('higiene SPF y conflicto de SRV autodiscover', () => {
+    it('collectSpfDuplicateIncludes detecta includes repetidos en el árbol y calcula lookups desperdiciados', () => {
+        const tree = {
+            domain: 'zepo.app',
+            lookups: 4,
+            children: [
+                { type: 'include', target: 'amazonses.com', tree: { domain: 'amazonses.com', lookups: 0, children: [] } },
+                {
+                    type: 'include',
+                    target: 'zepo.one',
+                    tree: {
+                        domain: 'zepo.one',
+                        lookups: 1,
+                        children: [
+                            { type: 'include', target: 'amazonses.com', tree: { domain: 'amazonses.com', lookups: 0, children: [] } }
+                        ]
+                    }
+                }
+            ]
+        };
+        expect(collectSpfDuplicateIncludes(tree)).toEqual({ targets: ['amazonses.com'], wastedLookups: 1 });
+        expect(collectSpfDuplicateIncludes(null)).toEqual({ targets: [], wastedLookups: 0 });
+
+        const scoreCard = calculateScoreAndFindings({
+            ...analyze([{ priority: 1, host: 'aspmx.l.google.com' }], 'v=spf1 include:amazonses.com include:zepo.one ~all', 'v=DMARC1; p=quarantine', { domain: 'zepo.app' }),
+            spfLookups: 4,
+            spfTree: tree
+        });
+        const dup = scoreCard.findings.find(f => f.key === 'finding_spf_duplicate_includes');
+        expect(dup).toBeTruthy();
+        expect(dup.status).toBe('info');
+        expect(dup.replacements).toEqual({ '{targets}': 'amazonses.com', '{extra}': '1' });
+
+        // Cerca del límite de 10 lookups sube a warning.
+        const nearLimit = calculateScoreAndFindings({
+            ...analyze([{ priority: 1, host: 'aspmx.l.google.com' }], 'v=spf1 include:amazonses.com include:zepo.one ~all', 'v=DMARC1; p=quarantine', { domain: 'zepo.app' }),
+            spfLookups: 9,
+            spfTree: tree
+        });
+        expect(nearLimit.findings.find(f => f.key === 'finding_spf_duplicate_includes').status).toBe('warning');
+    });
+
+    it('senderSurface incluye IPs literales directas (con y sin includes)', () => {
+        const withBoth = calculateScoreAndFindings({
+            ...analyze([{ priority: 10, host: 'mxa.pphosted.com' }], 'v=spf1 ip4:185.18.198.148 ip4:62.22.255.38 include:spf.protection.outlook.com -all', 'v=DMARC1; p=reject', { domain: 'acme.com' }),
+            spfLookups: 1
+        });
+        const fBoth = withBoth.findings.find(f => f.key === 'finding_sender_surface_with_ips');
+        expect(fBoth).toBeTruthy();
+        expect(fBoth.replacements['{ips}']).toBe('2');
+
+        const ipsOnly = calculateScoreAndFindings({
+            ...analyze([{ priority: 10, host: 'mail.acme.com' }], 'v=spf1 ip4:198.51.100.1 ip6:2001:db8::1 -all', 'v=DMARC1; p=reject', { domain: 'acme.com' }),
+            spfLookups: 0
+        });
+        const fOnly = ipsOnly.findings.find(f => f.key === 'finding_sender_surface_ips_only');
+        expect(fOnly).toBeTruthy();
+        expect(fOnly.replacements['{ips}']).toBe('2');
+    });
+
+    it('identifySPFService marca includes desconocidos que comparten marca con el dominio auditado', () => {
+        expect(identifySPFService('zepo.one', 'zepo.app')).toMatchObject({ name: 'zepo.one', is_unknown: true, sameBrand: true });
+        expect(identifySPFService('tercero.io', 'zepo.app').sameBrand).toBeUndefined();
+    });
+
+    it('detectAutodiscoverSrvConflict avisa si SRV apunta a un tercero ajeno a M365/Google y no avisa con destinos válidos o propios', () => {
+        const m365Result = { domain: 'eurofragance.com', mailHosting: { kind: 'cloud', platform: 'm365' } };
+        expect(detectAutodiscoverSrvConflict('cpanelemaildiscovery.cpanel.net', m365Result)).toEqual({ platform: 'm365', platformName: 'Microsoft 365' });
+        expect(detectAutodiscoverSrvConflict('autodiscover.outlook.com', m365Result)).toBeNull();
+        expect(detectAutodiscoverSrvConflict('mail.eurofragance.com', m365Result)).toBeNull();
+        expect(detectAutodiscoverSrvConflict('cpanelemaildiscovery.cpanel.net', { domain: 'acme.com', mailHosting: { kind: 'hybrid', platform: 'm365' } })).toBeNull();
+
+        const sc = calculateScoreAndFindings({
+            ...analyze([{ priority: 10, host: 'mxa.pphosted.com' }], 'v=spf1 include:spf.protection.outlook.com -all', 'v=DMARC1; p=reject', {
+                domain: 'eurofragance.com',
+                mailHostingSignals: { autodiscover: { cname: 'autodiscover.outlook.com', ips: [], status: 'ok' } },
+                srvRecords: { autodiscover: [{ target: 'cpanelemaildiscovery.cpanel.net', port: 443 }] }
+            }),
+            spfLookups: 1
+        });
+        const srvFinding = sc.findings.find(f => f.key === 'finding_srv_autodiscover_conflict');
+        expect(srvFinding).toBeTruthy();
+        expect(srvFinding.status).toBe('warning');
+        expect(srvFinding.replacements).toEqual({ '{target}': 'cpanelemaildiscovery.cpanel.net', '{platform}': 'Microsoft 365' });
+    });
+});
+
+describe('Bloque 2: preparación para enforcement (5A) y postura en cuarentena (6A)', () => {
+    const RSA_2048 = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmBBYI7zVX1AV5i/TYH8ujMlXkMfD7YzBoRnf1b34d5hhBa0RG3k7GT5Z8irrBPeP/ZIxKEIn4okhyhpd2NY0OP1RQsEEzDSnVQL5MmtINeyxY0bBALRL/maj6EtXrKrpAQvkfPOlEo9U4mRDJaLb0D0G6nxmqbztSlHToGlgp6B9EvDV/NNgYYhBVCaqfzVoJqgRzes5elhnODddSCw4burNfq+375sHa5vSlf6nZ38hz6witOE1NZEhI1MYIwiQhsfVy3tav9mdbL/YcW0gBmXMjq/03QlAQS8pUL4ZwGPhPjnt/0Q3X6jYforhfLIraQIrVRPhp5a6ilstNaZ8TQIDAQAB';
+    const PROOFPOINT = { priority: 10, host: 'mxa-008dc701.gslb.pphosted.com' };
+    const GOOGLE_MX = { priority: 1, host: 'aspmx.l.google.com' };
+    const DMARC_NONE_RUA = 'v=DMARC1; p=none; rua=mailto:dmarc@acme.com';
+
+    it('mantiene el tope de 45 (D) con p=none pero proyecta la nota al activar p=reject cuando SPF+DKIM+RUA están listos', async () => {
+        const { scoreFormula } = await import('./viewmodel.js');
+        const { translations } = await import('./i18n.js');
+
+        const base = analyze([PROOFPOINT], 'v=spf1 include:spf.protection.outlook.com -all', DMARC_NONE_RUA, { domain: 'acme.com', srvRecords: {} });
+        const sc = calculateScoreAndFindings({
+            ...base,
+            spfLookups: 1,
+            dkimRecords: { records: [{ selector: 'selector1', record: `v=DKIM1; k=rsa; p=${RSA_2048}` }] }
+        });
+        expect(sc.score).toBe(45);
+        expect(sc.grade).toBe('D');
+        expect(sc.cap).toEqual({ key: 'no_enforcement', value: 45 });
+        expect(sc.enforcementReady).toEqual({ score: 85, grade: 'A' });
+
+        const f = sc.findings.find(x => x.key === 'finding_enforcement_ready');
+        expect(f).toBeTruthy();
+        expect(f.status).toBe('info');
+        expect(f.replacements).toEqual({ '{score}': '85', '{grade}': 'A' });
+
+        const formula = scoreFormula(translations.es, sc, 'es-ES');
+        expect(formula.cap).toContain('85 (A)');
+    });
+
+    it('en la proyección con SPF ~all suma los 4 puntos que recupera al activar enforcement', () => {
+        const base = analyze([GOOGLE_MX], 'v=spf1 include:_spf.google.com ~all', DMARC_NONE_RUA, { domain: 'acme.com', srvRecords: {} });
+        const sc = calculateScoreAndFindings({
+            ...base,
+            spfLookups: 1,
+            dkimRecords: { records: [{ selector: 'google', record: `v=DKIM1; k=rsa; p=${RSA_2048}` }] }
+        });
+        expect(sc.score).toBe(45);
+        // Antispoof 100*0.60 + Google nativo 65*0.25 + transporte 0*0.15 = 76.25 -> 76 (B)
+        expect(sc.enforcementReady).toEqual({ score: 76, grade: 'B' });
+    });
+
+    it('NO marca enforcementReady si falta DKIM, RUA o hay PermError de SPF', () => {
+        const sinDkim = calculateScoreAndFindings({
+            ...analyze([PROOFPOINT], 'v=spf1 include:spf.protection.outlook.com -all', DMARC_NONE_RUA, { domain: 'acme.com', srvRecords: {} }),
+            spfLookups: 1,
+            dkimRecords: { records: [] }
+        });
+        expect(sinDkim.enforcementReady).toBeNull();
+        expect(sinDkim.findings.some(f => f.key === 'finding_enforcement_ready')).toBe(false);
+
+        const sinRua = calculateScoreAndFindings({
+            ...analyze([PROOFPOINT], 'v=spf1 include:spf.protection.outlook.com -all', 'v=DMARC1; p=none', { domain: 'acme.com', srvRecords: {} }),
+            spfLookups: 1,
+            dkimRecords: { records: [{ selector: 'selector1', record: `v=DKIM1; k=rsa; p=${RSA_2048}` }] }
+        });
+        expect(sinRua.enforcementReady).toBeNull();
+    });
+
+    it('distingue "Protegido (cuarentena)" de "Protegido" manteniendo posture.key === "protected"', async () => {
+        const { postureText } = await import('./viewmodel.js');
+        const { translations } = await import('./i18n.js');
+
+        const qCard = calculateScoreAndFindings({
+            ...analyze([GOOGLE_MX], 'v=spf1 include:_spf.google.com ~all', 'v=DMARC1; p=quarantine; rua=mailto:d@acme.com', { domain: 'acme.com', srvRecords: {} }),
+            spfLookups: 1,
+            dkimRecords: { records: [{ selector: 'google', record: `v=DKIM1; k=rsa; p=${RSA_2048}` }] }
+        });
+        expect(qCard.posture).toEqual({ key: 'protected', class: 'safe', mode: 'quarantine' });
+        expect(postureText(translations.es, qCard.posture)).toBe('Protegido (cuarentena)');
+
+        const rCard = calculateScoreAndFindings({
+            ...analyze([GOOGLE_MX], 'v=spf1 include:_spf.google.com ~all', 'v=DMARC1; p=reject; rua=mailto:d@acme.com', { domain: 'acme.com', srvRecords: {} }),
+            spfLookups: 1,
+            dkimRecords: { records: [{ selector: 'google', record: `v=DKIM1; k=rsa; p=${RSA_2048}` }] }
+        });
+        expect(rCard.posture).toEqual({ key: 'protected', class: 'safe', mode: 'reject' });
+        expect(postureText(translations.es, rCard.posture)).toBe('Protegido');
     });
 });

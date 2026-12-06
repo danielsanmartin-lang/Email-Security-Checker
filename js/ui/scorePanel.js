@@ -120,8 +120,11 @@ export function renderScoreBreakdown(result) {
     const shareOf = (cat) => (typeof cat.share !== 'number'
         ? raw('')
         : html`<span class="score-cat__share">${cat.share > 0 ? t.score_share.split('{share}').join(String(cat.share)) : t.score_share_excluded}</span>`);
+    const readySuffix = result.scoreCard.enforcementReady && t.score_cap_ready_hint
+        ? ` ${t.score_cap_ready_hint.split('{score}').join(String(result.scoreCard.enforcementReady.score)).split('{grade}').join(result.scoreCard.enforcementReady.grade)}`
+        : '';
     const capLine = result.scoreCard.cap
-        ? html`<p class="score-cat__cap score-breakdown__cap">${(t[`score_cap_${result.scoreCard.cap.key}`] || '').split('{cap}').join(String(result.scoreCard.cap.value))}</p>`
+        ? html`<p class="score-cat__cap score-breakdown__cap">${(t[`score_cap_${result.scoreCard.cap.key}`] || '').split('{cap}').join(String(result.scoreCard.cap.value))}${readySuffix}</p>`
         : raw('');
 
     const categories = breakdown.map(cat => {

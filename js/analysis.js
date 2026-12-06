@@ -5,7 +5,7 @@
 import { getMX, getSPF, discoverDmarcPolicy, getDKIM, getBIMI, getSPFLookupTree, getHostNetworkInfo, checkRBL, getAllTXT, getMTASTS, getTLSRPT, getNS, getSRV, getDANE, getDNSSEC, checkDMARCExternalAuth, checkDomainExists, getAutodiscover, getIpIntel, getDkimSelectorChain, checkLookalikes, checkMailSubdomains, getEntraTenant, getIdentityRealm, COMMON_DKIM_SELECTORS, discoverDKIMSelectors } from './api.js';
 import { analyze, calculateScoreAndFindings, identifyTXTVerifications, identifyNSProvider, analyzeTLSRPT, reclassifyMailHosting } from './analyzer.js';
 import { KB } from './knowledge.js';
-import { generateLookalikes } from './lookalike.js';
+import { generateLookalikes, extractDmarcReportAddrs, extractVerificationTokens } from './lookalike.js';
 import { getCtNames, markLookalikeCertChecks, checkLookalikeCerts } from './ct.js';
 import { markLookalikeAgeChecks, checkLookalikeAges } from './rdap.js';
 import { selectMailSubdomains } from './mailSubdomains.js';
@@ -195,12 +195,17 @@ export async function performAnalysis(domain, dkimSelector = null, { onStep = ()
     // análisis. Se comparan con el dominio organizativo, que es el que se registra, y con
     // sus MX y NS para reconocer los registros defensivos.
     const lookalikePromise = background
-        ? Promise.all([dmarcP.catch(() => null), mxListP, getNS(domain, opts)]).then(async ([dmarc, mx, ns]) => {
+        ? Promise.all([dmarcP.catch(() => null), mxListP, getNS(domain, opts), getAllTXT(domain, opts).catch(() => [])]).then(async ([dmarc, mx, ns, txt]) => {
             const baseDomain = (dmarc && dmarc.orgDomain) || extractRootDomain(domain);
+            const dmarcRecs = dmarc && dmarc.records && dmarc.records.length
+                ? dmarc.records
+                : (dmarc && dmarc.record ? [dmarc.record] : []);
             const lookalike = await checkLookalikes(generateLookalikes(baseDomain), {
                 domain: baseDomain,
                 mx: mx.map(r => r.host),
-                ns
+                ns,
+                dmarcAddrs: extractDmarcReportAddrs(dmarcRecs),
+                txtTokens: extractVerificationTokens(txt)
             }, { ...opts, priority: 'low' });
             // Los que se van a mirar en CT y en RDAP salen ya marcados como "comprobando".
             markLookalikeCertChecks(lookalike);
