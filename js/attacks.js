@@ -75,7 +75,7 @@ function identityAttack(result) {
 }
 
 /**
- * Ataques más probables contra el dominio, de más a menos grave.
+ * Posibles ataques contra el dominio, de más a menos grave.
  *
  * @returns {{ items: Array<{ id: string, level: 'high'|'medium', vars: object, evidence: Array<{ key: string, vars: object }> }>, pendingLookalikes: boolean }}
  *          `pendingLookalikes`: la búsqueda de dominios parecidos sigue en marcha y la

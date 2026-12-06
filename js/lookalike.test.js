@@ -71,6 +71,21 @@ describe('classifyLookalike', () => {
         expect(classifyLookalike({ mx: ['acme-es.mail.protection.outlook.com'], ns: [] }, baseline)).toBe('own');
     });
 
+    it('los MX que comparte todo cliente de Google, Zoho, Mimecast… no prueban que sea propio', () => {
+        const google = { domain: 'acme.es', mx: ['aspmx.l.google.com', 'alt1.aspmx.l.google.com', 'alt2.aspmx.l.google.com'], ns: ['ns1.dns.net'] };
+        expect(classifyLookalike({ mx: ['aspmx.l.google.com', 'alt1.aspmx.l.google.com'], ns: ['ns1.evil.example'] }, google)).toBe('mx');
+        expect(classifyLookalike({ mx: ['smtp.google.com'], ns: [] }, { domain: 'acme.es', mx: ['smtp.google.com'] })).toBe('mx');
+        expect(classifyLookalike({ mx: ['eu-smtp-inbound-1.mimecast.com'], ns: [] }, { domain: 'acme.es', mx: ['eu-smtp-inbound-1.mimecast.com'] })).toBe('mx');
+        // Uno de este cliente junto a los compartidos sí cuenta.
+        expect(classifyLookalike({ mx: ['aspmx.l.google.com', 'mail.acme.es'], ns: [] }, google)).toBe('own');
+    });
+
+    it('los NS por defecto de un registrador no prueban que sea propio', () => {
+        const gd = { domain: 'acme.es', mx: [], ns: ['ns01.domaincontrol.com', 'ns02.domaincontrol.com'] };
+        expect(classifyLookalike({ mx: ['mx.evil.example'], ns: ['ns02.domaincontrol.com', 'ns01.domaincontrol.com'] }, gd)).toBe('mx');
+        expect(classifyLookalike({ mx: ['mx.evil.example'], ns: ['dns1.p03.nsone.net', 'dns2.p03.nsone.net'] }, { domain: 'acme.es', ns: ['dns1.p03.nsone.net', 'dns2.p03.nsone.net'] })).toBe('own');
+    });
+
     it('con MX que cuelgan del dominio auditado: propio', () => {
         expect(classifyLookalike({ mx: ['mail.acme.es.'], ns: [] }, baseline)).toBe('own');
     });

@@ -169,10 +169,48 @@ export function ownershipLinks(txtRecords = [], dmarcRecords = []) {
 // dominios) no entrega correo a ningún sitio.
 export const isDeliverableMx = (host) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(norm(host));
 
+// MX y NS que son los MISMOS para todos los clientes de un proveedor. Coincidir en ellos
+// no prueba nada: un parecido montado por un atacante en Google Workspace tiene
+// exactamente los MX de cualquier empresa que esté en Google. Los de Microsoft 365
+// (<dominio>.mail.protection.outlook.com) o Proofpoint son de cada cliente y sí cuentan.
+const SHARED_MX = [
+    /(^|\.)aspmx\.l\.google\.com$/, /^aspmx\d*\.googlemail\.com$/, /^smtp\.google\.com$/,
+    /^mx\d*\.zoho(mail)?\.[a-z.]+$/,
+    /^mx0\d\.mail\.icloud\.com$/,
+    /^mail(sec)?\.protonmail\.ch$/,
+    /^in\d+-smtp\.messagingengine\.com$/, // Fastmail
+    /\.yahoodns\.net$/,
+    /^mx\.yandex\.(net|ru)$/,
+    /\.mimecast\.(com|co\.za)$/,
+    /^(mailstore\d*|smtp)\.secureserver\.net$/, // GoDaddy
+    /^mx\d*\.mail\.ovh\.net$/,
+    /^mx\d+\.(ionos|1and1)\.[a-z.]+$/,
+    /^mx\d*\.hostinger\.[a-z.]+$/,
+    /^mx\d*\.privateemail\.com$/, // Namecheap
+    /^(spool|fb)\.mail\.gandi\.net$/,
+    /^inbound-smtp\.[a-z0-9-]+\.amazonaws\.com$/ // Amazon WorkMail / SES
+];
+// Servidores de nombres por defecto de los registradores y hostings grandes.
+const SHARED_NS = [
+    /\.domaincontrol\.com$/, // GoDaddy
+    /\.registrar-servers\.com$/, // Namecheap
+    /\.ui-dns\.[a-z]+$/, // IONOS
+    /(^|\.)ovh\.net$/,
+    /\.dns-parking\.com$/, // Hostinger
+    /\.digitalocean\.com$/,
+    /\.linode\.com$/,
+    /\.googledomains\.com$/,
+    /\.name-services\.com$/, // eNom
+    /\.wixdns\.net$/,
+    /\.squarespacedns\.com$/
+];
+const isShared = (patterns) => (h) => patterns.some(re => re.test(h));
+
 /**
  * Clasifica una variante ya resuelta.
  *   own        — probablemente del propio dominio (registro defensivo): sus MX son los
- *                del auditado o cuelgan de él, sus NS son los mismos, o su SPF o su DMARC
+ *                del auditado (y no los que comparte todo cliente de Google, Zoho…) o
+ *                cuelgan de él, sus NS son los mismos (y no los de un registrador), o su SPF o su DMARC
  *                apuntan al auditado (`links`, ver ownershipLinks)
  *   mx         — sin vínculo visible con el auditado y con MX: puede recibir correo
  *   registered — registrada, sin MX que entregue
@@ -187,10 +225,13 @@ export function classifyLookalike({ mx = [], ns = [], links = [] } = {}, baselin
     const baseNs = [...new Set((baseline.ns || []).map(norm))].sort();
 
     const underBase = (h) => !!base && isSameOrSubdomain(h, base);
-    const sameMx = mxHosts.length > 0 && mxHosts.every(h => baseMx.has(h) || underBase(h));
+    // Mismos MX solo cuenta si alguno es de este cliente y no un MX que comparte todo el mundo.
+    const sameMx = mxHosts.length > 0 && mxHosts.every(h => baseMx.has(h) || underBase(h))
+        && mxHosts.some(h => underBase(h) || !isShared(SHARED_MX)(h));
     const sortedNs = [...new Set(nsHosts)].sort();
     const sameNs = sortedNs.length > 0 && (
-        (sortedNs.length === baseNs.length && sortedNs.every((h, i) => h === baseNs[i]))
+        (sortedNs.length === baseNs.length && sortedNs.every((h, i) => h === baseNs[i])
+            && !sortedNs.every(isShared(SHARED_NS)))
         || sortedNs.every(underBase)
     );
     const linked = links.some(underBase);

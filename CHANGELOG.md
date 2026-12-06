@@ -3,6 +3,24 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/)
 y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+### Cambiado
+
+- El panel «Ataques más probables» pasa a llamarse **«Posibles ataques a los que está
+  expuesto»** (en, de: equivalentes), con una introducción menos tajante.
+
+### Corregido
+
+- **El buzón manda sobre un dominio «gestionado» en Microsoft.** Un dominio dado de alta
+  en un tenant de Microsoft con los buzones en Google Workspace salía con la página falsa
+  de Microsoft 365 como ataque; ahora sale la de Google. Con correo en servidor propio u
+  hosting, el de Microsoft 365 baja a media, y el panel de inicio de sesión lo aclara.
+- **Dominios parecidos montados en Google Workspace ya no pasan por propios.** Coincidir
+  con el auditado en MX que comparten todos los clientes de un proveedor (Google, Zoho,
+  iCloud, Proton, Fastmail, Mimecast, GoDaddy, OVH, IONOS…) o en los NS por defecto de un
+  registrador no prueba que el parecido sea del mismo dueño.
+
 ## [5.4.0] - 2026-12-06
 
 ### Añadido
