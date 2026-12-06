@@ -62,11 +62,15 @@ function identityAttack(result) {
             evidence: [{ key: 'realm_federated', vars: { host: m365Idp.host || '' } }]
         };
     }
-    if (identity && identity.realm === 'managed') {
-        return { id: 'm365_phish', level: 'high', vars: {}, evidence: [{ key: 'realm_managed', vars: {} }] };
-    }
+    // Los buzones mandan sobre un dominio «gestionado» a secas: estar dado de alta en un
+    // tenant de Microsoft no implica tener allí el correo (puede ser solo Teams, Power BI…).
     if (platform === 'm365') return { id: 'm365_phish', level: 'high', vars: {}, evidence: [{ key: 'platform_m365', vars: {} }] };
     if (platform === 'google') return { id: 'google_phish', level: 'high', vars: {}, evidence: [{ key: 'platform_google', vars: {} }] };
+    if (identity && identity.realm === 'managed') {
+        // Correo en servidor propio o en un hosting: el tenant existe, pero no es su buzón.
+        const level = platform === 'own' || platform === 'hosted' ? 'medium' : 'high';
+        return { id: 'm365_phish', level, vars: {}, evidence: [{ key: 'realm_managed', vars: {} }] };
+    }
     return null;
 }
 

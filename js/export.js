@@ -721,7 +721,7 @@ export function generateReportHTML() {
             ? `<ul style="font-family: sans-serif; font-size: 13px; color: #334155; line-height: 1.5; padding-left: 20px;">${attackItems}</ul>`
             : `<p style="font-family: sans-serif; font-size: 13px; color: #64748b;">${escapeHtml(t.attacks_none)}</p>`)
         + (attacks.pending ? `<p style="font-family: sans-serif; font-size: 12px; color: #b45309; font-style: italic;">⚠ ${escapeHtml(t.attacks_pending_lookalikes)}</p>` : '');
-    const idv = identityView(currentResult.identity, t);
+    const idv = identityView(currentResult.identity, t, currentResult.mailHosting && currentResult.mailHosting.platform);
     const identityHtml = idv
         ? `<h2 style="${H2}">🔑 ${escapeHtml(t.identity_label)}</h2>`
             + `<ul style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 15px 15px 15px 35px; border-radius: 8px; font-family: sans-serif; font-size: 13px;">`
@@ -1093,7 +1093,7 @@ export function generateReportMarkdown() {
         lines.push(t.attacks_none);
     }
     if (attacks.pending) lines.push('', `> ⚠ ${t.attacks_pending_lookalikes}`);
-    const idv = identityView(currentResult.identity, t);
+    const idv = identityView(currentResult.identity, t, currentResult.mailHosting && currentResult.mailHosting.platform);
     if (idv) {
         lines.push('', `## ${t.identity_label}`, '', `- **${idv.value}**${idv.detail ? ` — ${idv.detail}` : ''}`);
         for (const n of idv.notes) lines.push(`- ${n}`);

@@ -994,6 +994,7 @@ export default {
     identity_dns_only: "No Microsoft lookup: only what its DNS publishes",
     identity_seamless_sso: "With desktop single sign-on (Seamless SSO): an on-premises Active Directory is synced with Microsoft.",
     identity_limit_note: "\"Managed\" does not rule out another provider (Okta, Duo…) for other apps or as MFA: it only says who checks the Microsoft 365 sign-in.",
+    identity_mailbox_elsewhere: "Mailboxes are on {platform}: the domain is registered with Microsoft, but possibly only for other services (Teams, Power BI, Azure…).",
     identity_brand: "Organisation name at Microsoft: {brand}",
     identity_dns_hint_label: "Identity provider published in its DNS",
     identity_dns_source_directfed: "Microsoft Entra direct federation with other organisations (TXT DirectFedAuthUrl)",

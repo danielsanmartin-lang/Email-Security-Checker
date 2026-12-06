@@ -65,6 +65,23 @@ describe('assessLikelyAttacks', () => {
         managed.identity = classifyIdentity({ status: 'ok', namespaceType: 'Managed' });
         expect(assessLikelyAttacks(managed).items.find(i => i.id === 'm365_phish').evidence[0].key).toBe('realm_managed');
 
+        // Dado de alta en un tenant de Microsoft pero con el correo en Google: manda el buzón.
+        const managedGoogle = base();
+        managedGoogle.identity = classifyIdentity({ status: 'ok', namespaceType: 'Managed', brand: 'Acme' });
+        managedGoogle.mailHosting = { platform: 'google' };
+        const mg = assessLikelyAttacks(managedGoogle);
+        expect(ids(mg)).toContain('google_phish:high');
+        expect(ids(mg).some(x => x.startsWith('m365_phish'))).toBe(false);
+        expect(mg.items.find(i => i.id === 'google_phish').evidence[0].key).toBe('platform_google');
+
+        // Correo en servidor propio: el tenant existe, pero el ataque baja a probabilidad media.
+        const managedOwn = base();
+        managedOwn.identity = classifyIdentity({ status: 'ok', namespaceType: 'Managed' });
+        managedOwn.mailHosting = { platform: 'own' };
+        expect(ids(assessLikelyAttacks(managedOwn))).toContain('m365_phish:medium');
+        managedOwn.mailHosting = { platform: 'unknown' };
+        expect(ids(assessLikelyAttacks(managedOwn))).toContain('m365_phish:high');
+
         const m365 = base();
         m365.mailHosting = { platform: 'm365' };
         expect(assessLikelyAttacks(m365).items.find(i => i.id === 'm365_phish').evidence[0].key).toBe('platform_m365');
