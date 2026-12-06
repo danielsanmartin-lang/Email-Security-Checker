@@ -1436,6 +1436,49 @@ export async function getEntraTenant(domain, opts = {}) {
     }
 }
 
+// Puente propio (Cloudflare Worker, worker/realm.js) hacia el servicio de Microsoft que
+// dice cómo inicia sesión un dominio. Microsoft no envía CORS en ese servicio, así que el
+// navegador no puede leerlo directamente.
+export const IDENTITY_SERVICE_URL = 'https://esc-realm.daniel-sanmartin.workers.dev';
+const IDENTITY_TIMEOUT = 5000;
+
+/**
+ * ¿Cómo inicia sesión en Microsoft 365 el dominio: lo gestiona Entra ID ("Managed") o se
+ * delega en otro proveedor de identidad ("Federated", con su URL)? La consulta va al
+ * Worker de la app, que pregunta a login.microsoftonline.com: nunca a un servidor del
+ * dominio auditado. Se puede apagar en Ajustes.
+ *
+ * @returns {Promise<{status: 'ok', namespaceType: 'Managed'|'Federated'|'Unknown', consumer: boolean, authUrl: string|null, protocol: string|null, brand: string|null, seamlessSso: boolean} | {status: 'unavailable'}>}
+ */
+export async function getIdentityRealm(domain, opts = {}) {
+    if (!isValidDomain(domain)) return { status: 'unavailable' };
+    const timeout = timeoutSignal(IDENTITY_TIMEOUT, opts.signal);
+    try {
+        const res = await fetch(`${IDENTITY_SERVICE_URL}/realm?domain=${encodeURIComponent(domain)}`, {
+            signal: timeout.signal,
+            credentials: 'omit',
+            referrerPolicy: 'no-referrer'
+        });
+        if (!res.ok) return { status: 'unavailable' };
+        const json = await res.json().catch(() => null);
+        if (!json || !['Managed', 'Federated', 'Unknown'].includes(json.namespaceType)) return { status: 'unavailable' };
+        return {
+            status: 'ok',
+            namespaceType: json.namespaceType,
+            consumer: json.consumer === true,
+            authUrl: typeof json.authUrl === 'string' ? json.authUrl : null,
+            protocol: typeof json.protocol === 'string' ? json.protocol : null,
+            brand: typeof json.brand === 'string' ? json.brand : null,
+            seamlessSso: json.seamlessSso === true
+        };
+    } catch {
+        if (opts.signal && opts.signal.aborted) throw abortError();
+        return { status: 'unavailable' };
+    } finally {
+        timeout.done();
+    }
+}
+
 // El nombre de un ASN no cambia entre consultas y muchas IPs comparten ASN: sin
 // memoizar, un análisis repetiría la misma consulta una vez por IP.
 const _asNameCache = new Map();

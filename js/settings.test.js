@@ -97,4 +97,8 @@ describe('primaryResolverOrigin (preconnect)', () => {
     it('la consulta del tenant de Microsoft viene activada por defecto', () => {
         expect(getSettings().lookupEntraTenant).toBe(true);
     });
+
+    it('la consulta de cómo inicia sesión el dominio (Worker propio) viene activada por defecto', () => {
+        expect(getSettings().lookupIdentityRealm).toBe(true);
+    });
 });

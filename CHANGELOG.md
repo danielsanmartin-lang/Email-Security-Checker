@@ -3,6 +3,54 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/)
 y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [5.4.0] - 2026-12-06
+
+### Añadido
+
+- **Inicio de sesión en Microsoft 365: gestionado o federado, y con qué proveedor.**
+  Microsoft dice a cualquier navegador cómo inicia sesión un dominio: si lo resuelve Entra
+  ID (*Managed*) o si lo delega en otro proveedor de identidad (*Federated*), cuya URL
+  incluye. El panel del proveedor muestra ahora «Federado con Okta (acme.okta.com)»,
+  «Gestionado por Microsoft Entra ID» (con aviso si hay Seamless SSO, es decir, un Active
+  Directory local sincronizado) o «El dominio no consta en Microsoft 365». Reconoce Okta,
+  Duo, OneLogin, PingOne, JumpCloud, Auth0, CyberArk, Google, Cloudflare Access,
+  Workspace ONE, IBM Verify y SecureAuth por su dominio, y AD FS, PingFederate,
+  Shibboleth, NetIQ, ForgeRock y Keycloak por la ruta estándar en un servidor propio
+  (`KB.identity_providers`, `js/identity.js`). Dice también lo que no puede concluir:
+  «gestionado» no excluye otro proveedor para otras aplicaciones o como MFA.
+- **Proveedor de identidad publicado en el DNS:** los registros TXT `DirectFedAuthUrl`
+  (federación directa de Microsoft Entra con otras organizaciones), `v=zoomadn` (dominio
+  asociado de Zoom) y `duo_sso_verification` revelan el proveedor sin consultar a nadie.
+  Sirven de respaldo cuando la consulta a Microsoft está apagada o falla.
+- **Worker propio para esa consulta (`worker/realm.js`, Cloudflare Workers).** El servicio
+  de Microsoft no envía CORS, así que una página estática no puede leerlo. El Worker solo
+  acepta un nombre de dominio válido, solo pregunta a `login.microsoftonline.com`, quita de
+  la respuesta la query de la URL del proveedor (lleva el usuario consultado), solo da CORS
+  a la app publicada y al servidor local, y no guarda nada (respuesta cacheada 6 h en el
+  borde). Se consulta automáticamente; se apaga en Ajustes (`lookupIdentityRealm`). Un
+  fallo se muestra como fallo, nunca como «no usa nada». `npm run deploy:worker` lo
+  publica.
+- **Ataques más probables (`js/attacks.js`, panel nuevo al principio de los resultados).**
+  Reglas fijas que convierten lo que se sabe del dominio en los ataques que mejor encajan,
+  cada uno con su nivel y la prueba en la que se apoya: correos falsos desde el propio
+  dominio o desde un subdominio (según el DMARC efectivo), fraude desde un dominio parecido
+  de riesgo alto o medio, página falsa de inicio de sesión del proveedor que usan (Okta con
+  fatiga de MFA, Duo, AD FS con prueba masiva de contraseñas, Google, Microsoft 365 con
+  phishing de código de dispositivo, Google Workspace con permisos OAuth) y señuelos de los
+  servicios que verifican el dominio (documentos para firmar, archivos compartidos, Jira o
+  Confluence, reuniones, herramientas de colaboración). Los señuelos por servicio nunca
+  pasan de «media»: un token TXT puede ser un resto. Se repinta cuando llegan los dominios
+  parecidos y avisa mientras se buscan. No puntúa.
+- **«¿Se puede suplantar el dominio?» en lenguaje llano, encima del panel DMARC.** Una
+  tarjeta por estado (sin DMARC, no válido, `p=none`, `quarantine`, `pct` parcial,
+  subdominios con `sp=none` o `np=none`, protegido) con un ejemplo práctico con una
+  dirección del propio dominio, hasta dónde llega el riesgo y cómo se cierra.
+- Las tres novedades van también en el informe HTML (Docs, Word, PDF) y en Markdown, en
+  español, inglés y alemán.
+- **Tokens TXT de colaboración (`KB_VERSION = 3.4.0`):** Zoom, Cisco Webex, Slack, Adobe
+  Acrobat Sign, Adobe, Dropbox, Box, Notion, Miro y Smartsheet, con prefijos comprobados
+  contra registros reales.
+
 ## [5.3.0] - 2026-12-01
 
 ### Añadido

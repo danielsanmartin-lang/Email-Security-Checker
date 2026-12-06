@@ -36,6 +36,8 @@ Una herramienta web de ciberseguridad diseñada para auditar la infraestructura 
 * **Render progresivo:** Los resultados principales se muestran de inmediato; awareness, dominios parecidos, subdominios con correo y el refinado del hospedaje (que dependen de los logs CT o de muchas consultas) se rellenan al terminar, sin bloquear la vista.
 
 * **Postura de seguridad del correo (v5):** el anillo mide lo que se ve del correo del dominio desde fuera, en tres ejes con peso: **suplantación 60** (DMARC efectivo 50 / SPF 20 / DKIM 20 / informes 10), **filtrado entrante 25** (SEG en el MX o ICES: 100; ICES solo por token TXT: 85; gateway con un MX que lo salta: 75; solo nativo o MX sin identificar: 65) y **transporte 15** (MTA-STS 40 / TLS-RPT 15 / DNSSEC 25 / DANE 20). Cada eje tiene su pastilla en la tarjeta ("Filtrado: Reforzado · Proofpoint"). Un eje que no aplica (sin MX) sale de la media y los demás se reparten su peso. Sin DMARC en enforcement la nota no pasa de 45 (D), y A+ exige la suplantación verificada del todo. Las letras están **calibradas con 61 dominios de grandes empresas** (`scripts/calibrate.mjs`), y la tarjeta dice dónde queda la letra frente a esa muestra ("Mejor que el 20 % de una muestra de 61 grandes empresas"). El botón **"¿Cómo se calcula la nota?"** enseña la cuenta del dominio analizado, los puntos de cada regla y por qué, los topes, qué significa cada letra y lo que se informa sin puntuar, en los tres idiomas. No mide la eficacia real del filtrado ni el factor humano, y así lo dice.
+* **Inicio de sesión y proveedor de identidad (v5.4):** si el inicio de sesión de Microsoft 365 del dominio lo **gestiona** Microsoft Entra ID o está **federado** con otro proveedor de identidad, y con cuál (Okta, Duo, AD FS, PingFederate, OneLogin…), con lo que Microsoft responde a cualquier navegador. El DNS del propio dominio añade lo que publica (`DirectFedAuthUrl`, `zoomadn`, `duo_sso_verification`). Dice también lo que no puede concluir: «gestionado» no excluye otro proveedor para otras aplicaciones.
+* **Ataques más probables (v5.4):** reglas fijas convierten lo que se sabe del dominio en los ataques que mejor encajan —suplantación del propio dominio o de sus subdominios, fraude desde dominios parecidos, página falsa de inicio de sesión del proveedor que usan de verdad y señuelos de los servicios que verifican el dominio (firma electrónica, archivos compartidos, Jira, reuniones…)—, cada uno con su nivel y la prueba en la que se apoya. No puntúa. Encima del panel DMARC, una tarjeta en lenguaje llano dice si **cualquiera puede enviar correo como @dominio**, con un ejemplo práctico, hasta dónde llega y cómo se cierra.
 * **Dominios parecidos (typosquatting):** en segundo plano se generan hasta 80 variantes del dominio (otro TLD, país en el nombre, homoglifos, letras omitidas, cambiadas o repetidas, guion) y se comprueba cuáles están registradas y cuáles **reciben correo**, el vector habitual del fraude de pago. Las que comparten MX o NS con el auditado, o le delegan el SPF o los informes DMARC, se marcan como probablemente propias. Las 3 primeras que reciben correo se buscan en los logs de certificados, y de las que reciben correo se pide la fecha de alta por RDAP. No puntúa.
   * **Veredicto de riesgo por parecido**, con reglas fijas y sus motivos a la vista (`assessLookalikeRisk`):
     * **Alto:** recibe correo y se registró hace menos de 90 días, o es un homoglifo que puede enviar correo autenticado.
@@ -86,11 +88,14 @@ js/
 │   ├── reputationPanel.js   # Reputación RBL
 │   ├── advancedDnsPanel.js  # MTA-STS, TLS-RPT, DNSSEC, DANE, SRV, NS
 │   ├── awarenessPanel.js    # Detector de awareness + analizador de cabeceras
+│   ├── attacksPanel.js      # Ataques más probables (reglas de attacks.js)
 │   ├── lookalikePanel.js    # Dominios parecidos (typosquatting) y sus certificados
 │   ├── mailSubdomainsPanel.js # Subdominios con correo
 │   ├── scoreMethod.js       # "¿Cómo se calcula la nota?", generado de las constantes del motor
 │   └── dmarcReportPanel.js  # Visor de informes agregados (RUA)
 ├── dmarc.js             # Semántica RFC 9989: Tree Walk, t/pct, enforcement (módulo puro)
+├── identity.js          # Inicio de sesión: gestionado/federado y proveedor de identidad (módulo puro)
+├── attacks.js           # Suplantación y ataques más probables, con reglas fijas (módulo puro)
 ├── dmarcReport.js       # Descompresión (.gz/.zip) y agregación de informes RUA — 100% local
 ├── awarenessDetector.js # Detector de plataformas de Awareness/PhishSim (DNS + CT logs)
 ├── headerAnalyzer.js    # Detección por cabeceras de correo (cubre el punto ciego DNS)
@@ -106,6 +111,7 @@ js/
 scripts/build.mjs        # Versión publicable en dist/: empaquetada, minificada y con hash (esbuild)
 scripts/calibrate.mjs    # Calibración de las letras contra una lista de dominios (Node 22)
 sw.js                    # Service worker: cachea la app (lo que lleva hash, de caché), nunca el tráfico externo
+worker/realm.js          # Cloudflare Worker: puente CORS hacia el servicio de Microsoft que dice cómo inicia sesión un dominio
 manifest.webmanifest     # PWA instalable
 css/fonts/               # Tipografías autoalojadas (sin Google Fonts)
 ```
@@ -158,6 +164,7 @@ confidenciales.
   está en un tenant de Microsoft Entra. Recibe el dominio auditado; **activado por
   defecto** porque va a Microsoft y no a los servidores del dominio auditado, y se apaga en
   Ajustes (*Consultar el tenant de Microsoft*). Sin credenciales ni `Referer`.
+* **Consulta del inicio de sesión (`esc-realm.daniel-sanmartin.workers.dev`, Cloudflare Worker propio de la app, `worker/realm.js`):** el servicio de Microsoft que dice cómo inicia sesión un dominio no envía CORS, así que el Worker hace de puente. Recibe el dominio auditado, solo pregunta a `login.microsoftonline.com`, quita la query de la URL del proveedor, solo da CORS a esta app y no guarda nada. **Activado por defecto** porque nunca toca los servidores del dominio auditado; se apaga en Ajustes (*Consultar cómo inicia sesión el dominio en Microsoft 365*).
 * **Tipografías:** autoalojadas en `css/fonts/`. La app **no hace ninguna petición a
   Google Fonts**.
 * **Content-Security-Policy** declarada en `index.html`: `default-src 'self'`,
@@ -257,7 +264,14 @@ Cada push/PR ejecuta en CI mediante GitHub Actions:
 
 > El detalle de las versiones recientes vive ahora en **[CHANGELOG.md](CHANGELOG.md)** (formato Keep a Changelog). Abajo se conserva el historial largo por compatibilidad.
 
-### v5.2.0 — Más rápida y con más contexto (Actual)
+### v5.4.0 — Inicio de sesión, suplantación y ataques más probables (Actual)
+
+Ver **[CHANGELOG.md](CHANGELOG.md)**. En una línea: el inicio de sesión de Microsoft 365 como
+gestionado o federado (y con qué proveedor de identidad), una tarjeta de suplantación en
+lenguaje llano encima de DMARC y un panel de ataques más probables con reglas fijas y la
+prueba de cada uno.
+
+### v5.2.0 — Más rápida y con más contexto
 
 Ver el detalle en **[CHANGELOG.md](CHANGELOG.md)**. En una línea: el resultado llega entre
 dos y cuatro veces antes (cada consulta espera solo a lo que necesita, cola DNS por zona

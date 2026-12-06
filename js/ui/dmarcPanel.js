@@ -6,6 +6,7 @@ import { identifyDMARCReporter } from '../analyzer.js';
 import { translations } from '../i18n.js';
 import { getLanguage } from '../lang.js';
 import { lowerPolicy } from '../dmarc.js';
+import { spoofingView } from '../viewmodel.js';
 
 // Clase de color según la dureza de la política (p / sp / np comparten escala).
 function policyClass(value) {
@@ -77,6 +78,23 @@ function applicableBlock(result, domain, t) {
     </div>`;
 }
 
+/**
+ * Tarjeta "¿se puede suplantar el dominio?" en lenguaje llano, encima del detalle técnico.
+ * La comparte el informe (mismos textos, viewmodel.spoofingView).
+ */
+export function spoofingCard(result, domain, t) {
+    const v = spoofingView(result, domain, t);
+    if (!v) return raw('');
+    const line = (label, text) => (text ? html`<p class="spoof-card__line"><strong>${label}:</strong> ${text}</p>` : raw(''));
+    return html`<div class="spoof-card spoof-card--${raw(v.tone)}" role="note">
+        <div class="spoof-card__label">${t.spoof_card_label}</div>
+        <div class="spoof-card__title">${v.title}</div>
+        <p class="spoof-card__text">${v.text}${v.example ? html` ${v.example}` : raw('')}</p>
+        ${line(t.spoof_limit_label, v.limit)}
+        ${line(t.spoof_fix_label, v.fix)}
+    </div>`;
+}
+
 function syncDmarcCopyBtn(value, t) {
     const panel = document.getElementById('panel-dmarc');
     const header = panel && panel.querySelector('.panel__header');
@@ -143,13 +161,13 @@ export function renderDmarcPanel(result, domain = '') {
 
         // La descripción corresponde a la política que SE APLICA, no a la escrita en p.
         const applied = result.dmarcEval ? result.dmarcEval.effective.floor : d.p;
-        dmarcBody.innerHTML = html`<div class="dmarc-grid">${items}</div>
+        dmarcBody.innerHTML = html`${spoofingCard(result, domain, t)}<div class="dmarc-grid">${items}</div>
             ${applicableBlock(result, domain, t)}
             <div class="info-block info-block--spaced">
                 <div class="info-block__detail">${policyDesc[applied] || t.dmarc_policy_desc_unknown}</div>
             </div>`;
     } else {
-        dmarcBody.innerHTML = html`<p class="no-data">${t.no_dmarc_record}</p>`;
+        dmarcBody.innerHTML = html`${spoofingCard(result, domain, t)}<p class="no-data">${t.no_dmarc_record}</p>`;
     }
 
     const repBody = document.getElementById('dmarc-reporting-body');

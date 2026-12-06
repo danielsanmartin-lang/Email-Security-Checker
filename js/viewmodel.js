@@ -8,6 +8,7 @@ import { isDnssecValidated, analyzeDKIMRecord, parseTLSARecord } from './parsers
 import { GRADE_CALIBRATION } from './analyzer.js';
 import { NEW_DOMAIN_DAYS } from './rdap.js';
 import { assessLookalikeRisk } from './lookalike.js';
+import { assessSpoofing, assessLikelyAttacks } from './attacks.js';
 
 // Sustituye los {marcadores} de una cadena traducida (las claves van sin llaves).
 const fillVars = (text, values) => Object.entries(values)
@@ -586,4 +587,133 @@ export function findingTargetPanel(findingKey) {
     if (key.startsWith('finding_inbound') || key.startsWith('finding_gateway')) return 'panel-security';
     if (key.startsWith('finding_mta_sts') || key.startsWith('finding_tlsrpt') || key.startsWith('finding_dane') || key.startsWith('finding_dnssec') || key.startsWith('finding_srv')) return 'panel-advanced-dns';
     return null;
+}
+
+
+// ===== v5.4: identidad, suplantación y ataques más probables =====
+
+const listText = (items, locale) => {
+    try { return new Intl.ListFormat(locale, { type: 'conjunction' }).format(items); } catch { return items.join(', '); }
+};
+
+/**
+ * Quién gestiona el inicio de sesión, traducido para el panel y el informe. null si no hay
+ * nada que decir (consulta apagada y DNS sin pistas, o dominio de cuentas personales).
+ * @returns {{ value: string, detail: string, notes: string[], hints: string[], muted: boolean } | null}
+ */
+export function identityView(identity, t) {
+    if (!identity) return null;
+    const hints = (identity.dnsHints || []).map((h) => {
+        const who = h.name || h.host || '';
+        const where = h.host && h.name ? ` (${h.host})` : '';
+        return `${who}${where} · ${t[`identity_dns_source_${h.source}`] || h.source}`;
+    });
+    const idp = identity.m365Idp;
+    const notes = [];
+    let value;
+    let detail = '';
+    let muted = false;
+    switch (identity.realm) {
+        case 'managed':
+            value = t.identity_managed;
+            detail = t.identity_managed_detail;
+            if (identity.seamlessSso) notes.push(t.identity_seamless_sso);
+            notes.push(t.identity_limit_note);
+            break;
+        case 'federated':
+            value = idp && idp.name
+                ? fillVars(t.identity_federated, { idp: idp.name, host: idp.host || '' })
+                : fillVars(t.identity_federated_unknown, { host: (idp && idp.host) || '?' });
+            detail = fillVars(t.identity_federated_detail, { host: (idp && idp.host) || '?' });
+            if (idp && idp.byPath) notes.push(t.identity_by_path_note);
+            break;
+        case 'not_m365':
+            value = t.identity_not_m365;
+            detail = t.identity_not_m365_detail;
+            break;
+        case 'unavailable':
+            value = t.identity_unavailable;
+            muted = true;
+            break;
+        default:
+            // 'off' o 'consumer': sin veredicto de Microsoft; solo queda lo del DNS.
+            if (!hints.length) return null;
+            value = t.identity_dns_only;
+            muted = true;
+    }
+    if (identity.brand && (identity.realm === 'managed' || identity.realm === 'federated')) {
+        notes.unshift(fillVars(t.identity_brand, { brand: identity.brand }));
+    }
+    return { value, detail, notes, hints, muted };
+}
+
+const SPOOF_TONE = { high: 'danger', medium: 'warning', low: 'success' };
+
+/**
+ * Tarjeta "¿se puede suplantar el dominio?", en lenguaje llano. null si no se pudo leer el
+ * DMARC (un fallo de consulta no es una respuesta).
+ * @returns {{ state: string, level: string, tone: string, title: string, text: string, example: string, limit: string, fix: string } | null}
+ */
+export function spoofingView(result, domain, t) {
+    const s = assessSpoofing(result);
+    if (s.state === 'unknown') return null;
+    const d = String(domain || '').toLowerCase();
+    const vars = {
+        domain: d,
+        pct: s.pct != null ? s.pct : '',
+        address: `${t.spoof_example_local}@${d}`,
+        example: `${t.spoof_example_sub}.${d}`
+    };
+    const open = s.state === 'missing' || s.state === 'invalid' || s.state === 'monitor';
+    const sub = s.state === 'subdomains_sp' || s.state === 'subdomains_np';
+    const titleKey = open ? 'spoof_title_open' : sub ? 'spoof_title_subdomains' : `spoof_title_${s.state}`;
+    const fixKey = open ? 'spoof_fix_open' : sub ? 'spoof_fix_subdomains' : s.state === 'protected' ? '' : `spoof_fix_${s.state}`;
+    return {
+        state: s.state,
+        level: s.level,
+        tone: SPOOF_TONE[s.level],
+        title: fillVars(t[titleKey], vars),
+        text: fillVars(t[`spoof_text_${s.state}`], vars),
+        example: open ? fillVars(t.spoof_example, vars) : '',
+        limit: open ? t.spoof_limit_open : '',
+        fix: fixKey ? fillVars(t[fixKey], vars) : ''
+    };
+}
+
+/**
+ * Ataques más probables (assessLikelyAttacks), traducidos: cada uno con su nivel, título,
+ * explicación y la prueba en la que se apoya.
+ * @returns {{ items: Array<{ id: string, level: string, levelText: string, tone: string, title: string, text: string, evidence: string[] }>, pending: boolean }}
+ */
+export function attacksView(result, domain, t, locale = 'es-ES') {
+    const { items, pendingLookalikes } = assessLikelyAttacks(result);
+    const d = String(domain || '').toLowerCase();
+    const varsOf = (v) => {
+        const out = { domain: d, example: `${t.spoof_example_sub}.${d}` };
+        for (const [k, val] of Object.entries(v || {})) out[k] = Array.isArray(val) ? listText(val, locale) : val;
+        return out;
+    };
+    const evidenceText = (e) => {
+        const vars = varsOf(e.vars);
+        if (e.key === 'dns_idp') {
+            const source = t[`identity_dns_source_${e.vars.source}`] || e.vars.source;
+            return fillVars(t.attack_ev_dns_idp, { ...vars, source: vars.host ? `${vars.host} · ${source}` : source });
+        }
+        return fillVars(t[`attack_ev_${e.key}`] || e.key, vars);
+    };
+    return {
+        pending: pendingLookalikes,
+        items: items.map((it) => {
+            const vars = varsOf(it.vars);
+            return {
+                id: it.id,
+                level: it.level,
+                levelText: t[`attacks_level_${it.level}`],
+                tone: it.level === 'high' ? 'danger' : 'warning',
+                title: fillVars(t[`attack_${it.id}_title`], vars),
+                text: fillVars(t[`attack_${it.id}_text`], vars),
+                evidence: it.evidence.map(evidenceText)
+            };
+        })
+    };
 }

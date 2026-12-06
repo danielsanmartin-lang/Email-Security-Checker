@@ -36,6 +36,8 @@ A browser-based tool that audits an organisation's email security from its publi
 * **Progressive rendering:** The main results appear straight away; awareness, lookalike domains, subdomains with mail and the hosting refinement (which depend on CT logs or on many queries) fill in when they finish, without blocking the view.
 
 * **Email security posture (v5):** the ring measures what can be seen of the domain's email from the outside, on three weighted axes: **spoofing 60** (effective DMARC 50 / SPF 20 / DKIM 20 / reporting 10), **inbound filtering 25** (SEG on the MX or ICES: 100; ICES seen only through a TXT token: 85; gateway with an MX that bypasses it: 75; native filtering only, or an unidentified MX: 65) and **transport 15** (MTA-STS 40 / TLS-RPT 15 / DNSSEC 25 / DANE 20). Each axis has its own pill on the card ("Filtering: Reinforced · Proofpoint"). An axis that does not apply (no MX) drops out of the average and the others share its weight. Without DMARC at enforcement the score cannot go above 45 (D), and A+ requires fully verified spoofing protection. The grades are **calibrated against 61 large-company domains** (`scripts/calibrate.mjs`), and the card shows where the grade sits against that sample ("Better than 20% of a sample of 61 large companies"). The **"How is the grade calculated?"** button shows the working for the analysed domain, the points for each rule and why, the caps, what each grade means and what is reported without being scored, in all three languages. It does not measure how well the filtering actually works, or the human factor, and it says so.
+* **Sign-in and identity provider (v5.4):** whether Microsoft 365 sign-in for the domain is **managed** by Microsoft Entra ID or **federated** to another identity provider, and which one (Okta, Duo, AD FS, PingFederate, OneLogin…), straight from Microsoft's public sign-in discovery. The domain's own DNS adds what it publishes (`DirectFedAuthUrl`, `zoomadn`, `duo_sso_verification`). It also says what it cannot conclude: "managed" does not rule out another provider for other apps.
+* **Most likely attacks (v5.4):** fixed rules turn what is known about the domain into the attacks that best fit it — spoofing of its own domain or subdomains, fraud from lookalike domains, a fake sign-in page for the provider it actually uses, and lures for the services that verify the domain (e-signature, file sharing, Jira, meetings…) — each with its level and the evidence behind it. Not scored. Above the DMARC panel, a plain-language card says whether **anyone can send email as @domain**, with a practical example, how far it goes and how to close it.
 * **Lookalike domains (typosquatting):** in the background, up to 80 variants of the domain are generated (another TLD, a country in the name, homoglyphs, letters left out, swapped or repeated, a hyphen) and the tool checks which ones are registered and which ones **receive email**, the usual vector for payment fraud. Those that share MX or NS with the audited domain, or delegate SPF or DMARC reports to it, are marked as probably its own. The first 3 that receive email are looked up in the certificate logs, and for those that receive email the registration date is requested via RDAP. Not scored.
   * **Risk verdict for each lookalike**, with fixed rules and the reasons on show (`assessLookalikeRisk`):
     * **High:** receives email and was registered less than 90 days ago, or is a homoglyph that can send authenticated email.
@@ -86,11 +88,14 @@ js/
 │   ├── reputationPanel.js   # Reputación RBL
 │   ├── advancedDnsPanel.js  # MTA-STS, TLS-RPT, DNSSEC, DANE, SRV, NS
 │   ├── awarenessPanel.js    # Detector de awareness + analizador de cabeceras
+│   ├── attacksPanel.js      # Ataques más probables (reglas de attacks.js)
 │   ├── lookalikePanel.js    # Dominios parecidos (typosquatting) y sus certificados
 │   ├── mailSubdomainsPanel.js # Subdominios con correo
 │   ├── scoreMethod.js       # "¿Cómo se calcula la nota?", generado de las constantes del motor
 │   └── dmarcReportPanel.js  # Visor de informes agregados (RUA)
 ├── dmarc.js             # Semántica RFC 9989: Tree Walk, t/pct, enforcement (módulo puro)
+├── identity.js          # Inicio de sesión: gestionado/federado y proveedor de identidad (módulo puro)
+├── attacks.js           # Suplantación y ataques más probables, con reglas fijas (módulo puro)
 ├── dmarcReport.js       # Descompresión (.gz/.zip) y agregación de informes RUA — 100% local
 ├── awarenessDetector.js # Detector de plataformas de Awareness/PhishSim (DNS + CT logs)
 ├── headerAnalyzer.js    # Detección por cabeceras de correo (cubre el punto ciego DNS)
@@ -106,6 +111,7 @@ js/
 scripts/build.mjs        # Versión publicable en dist/: empaquetada, minificada y con hash (esbuild)
 scripts/calibrate.mjs    # Calibración de las letras contra una lista de dominios (Node 22)
 sw.js                    # Service worker: cachea la app (lo que lleva hash, de caché), nunca el tráfico externo
+worker/realm.js          # Cloudflare Worker: puente CORS hacia el servicio de Microsoft que dice cómo inicia sesión un dominio
 manifest.webmanifest     # PWA instalable
 css/fonts/               # Tipografías autoalojadas (sin Google Fonts)
 ```
@@ -158,6 +164,7 @@ confidential audits.
   domain is in a Microsoft Entra tenant. It receives the audited domain; **on by default**
   because it goes to Microsoft rather than to the audited domain's servers, and it can be
   switched off in Settings (*Look up the Microsoft tenant*). No credentials and no `Referer`.
+* **Sign-in lookup (`esc-realm.daniel-sanmartin.workers.dev`, this app's own Cloudflare Worker, `worker/realm.js`):** Microsoft's sign-in discovery service has no CORS, so the Worker relays it. It receives the audited domain, asks only `login.microsoftonline.com`, strips the query from the provider URL, returns CORS only to this app, and stores nothing. **On by default** because it never touches the audited domain's servers; switch it off in Settings (*Look up how the domain signs in to Microsoft 365*).
 * **Fonts:** self-hosted in `css/fonts/`. The app **makes no requests to Google Fonts**.
 * **Content-Security-Policy** declared in `index.html`: `default-src 'self'`,
   `script-src 'self'`, `base-uri 'none'` and `form-action 'none'`. `connect-src` lists the
@@ -255,7 +262,13 @@ Every push/PR runs in CI through GitHub Actions:
 
 > Details of recent versions now live in **[CHANGELOG.md](CHANGELOG.md)** (Keep a Changelog format, written in Spanish). The long history is kept below for compatibility.
 
-### v5.2.0 — Faster and with more context (current)
+### v5.4.0 — Sign-in, spoofing and most likely attacks (current)
+
+See **[CHANGELOG.md](CHANGELOG.md)**. In short: Microsoft 365 sign-in as managed or federated
+(and with which identity provider), a plain-language spoofing card above DMARC, and a "most
+likely attacks" panel built from fixed rules with the evidence for each one.
+
+### v5.2.0 — Faster and with more context
 
 See **[CHANGELOG.md](CHANGELOG.md)** for details. In short: results arrive two to four times
 sooner (each query waits only for what it needs, with a per-zone DNS queue with priority and

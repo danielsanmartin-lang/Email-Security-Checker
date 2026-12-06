@@ -192,4 +192,41 @@ describe('performAnalysis (integración, DoH mockeado)', () => {
         expect(acrne.age).toEqual({ status: 'unknown' });
         await run.awarenessPromise;
     });
+
+    it('identidad: pregunta al Worker de la app y combina su respuesta con el DNS; con el ajuste apagado no lo consulta', async () => {
+        const { saveSettings, DEFAULT_SETTINGS } = await import('./settings.js');
+        const realmCalls = [];
+        const answer = (name, type) => {
+            if (name === 'acme.com' && type === 'MX') return { Status: 0, Answer: [{ type: 15, data: '10 acme-com.mail.protection.outlook.com.' }] };
+            if (name === 'acme.com' && type === 'TXT') return { Status: 0, Answer: [{ type: 16, data: '"v=spf1 include:spf.protection.outlook.com -all"' }, { type: 16, data: '"zoom-domain-verification=x"' }] };
+            if (name === '_dmarc.acme.com' && type === 'TXT') return TXT('v=DMARC1; p=none; rua=mailto:d@acme.com');
+            return NONE;
+        };
+        global.fetch = vi.fn(async (url) => {
+            const s = String(url);
+            if (s.includes('workers.dev/realm')) {
+                realmCalls.push(s);
+                return { ok: true, status: 200, json: async () => ({ namespaceType: 'Federated', authUrl: 'https://acme.okta.com/app/office365/x/sso/wsfed/passive', brand: 'Acme' }) };
+            }
+            if (!s.includes('dns.google') && !s.includes('cloudflare-dns')) throw new TypeError('non-DoH fetch blocked in test');
+            const u = new URL(s);
+            return { ok: true, status: 200, json: async () => answer(u.searchParams.get('name'), u.searchParams.get('type')) };
+        });
+        try {
+            saveSettings({ ...DEFAULT_SETTINGS, lookupIdentityRealm: true });
+            const run = await performAnalysis('acme.com');
+            expect(realmCalls).toEqual([expect.stringContaining('/realm?domain=acme.com')]);
+            expect(run.result.identity).toMatchObject({ realm: 'federated', m365Idp: { id: 'okta', host: 'acme.okta.com' }, brand: 'Acme' });
+            expect(run.result.txtVerifications.map(v => v.name)).toContain('Zoom');
+
+            clearDnsCache();
+            realmCalls.length = 0;
+            saveSettings({ ...DEFAULT_SETTINGS, lookupIdentityRealm: false });
+            const off = await performAnalysis('acme.com');
+            expect(realmCalls).toEqual([]);
+            expect(off.result.identity.realm).toBe('off');
+        } finally {
+            saveSettings({ ...DEFAULT_SETTINGS });
+        }
+    });
 });

@@ -68,8 +68,25 @@ export default [
         }
     },
     {
+        // Cloudflare Worker (worker/): módulo ES con las APIs web del runtime de Workers.
+        files: ['worker/**/*.js'],
+        languageOptions: {
+            ecmaVersion: 2022,
+            sourceType: 'module',
+            globals: {
+                ...globals.serviceworker,
+                AbortSignal: 'readonly'
+            }
+        },
+        rules: {
+            'no-undef': 'error',
+            'prefer-const': 'warn',
+            'no-var': 'error'
+        }
+    },
+    {
         // Archivos de test: añadir globals de Vitest y Node.
-        files: ['js/**/*.test.js'],
+        files: ['js/**/*.test.js', 'worker/**/*.test.js'],
         languageOptions: {
             globals: {
                 ...globals.node,

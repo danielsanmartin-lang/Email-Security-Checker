@@ -29,6 +29,10 @@ export const DEFAULT_SETTINGS = {
     // forma de confirmar Microsoft 365 aunque haya un gateway delante del MX. Envía el
     // dominio auditado a Microsoft, igual que los logs CT lo envían a crt.sh.
     lookupEntraTenant: true,
+    // Cómo inicia sesión el dominio en Microsoft 365 (gestionado por Entra ID o federado
+    // con Okta, AD FS…). Por defecto ENCENDIDO: va al Worker propio de la app
+    // (esc-realm.*.workers.dev), que pregunta a Microsoft; nunca al dominio auditado.
+    lookupIdentityRealm: true,
     // URL de un JSON de fingerprints de awareness para mantener las firmas al día.
     fingerprintsUrl: '',
 

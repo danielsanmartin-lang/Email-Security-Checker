@@ -3,8 +3,8 @@
 // (aparece en los informes) y detectar firmas obsoletas sin leer el diff.
 // Súbelos al añadir o corregir firmas. El test de esquema (knowledge.test.js)
 // valida la forma de cada entrada y la ausencia de duplicados.
-export const KB_VERSION = '3.3.0';
-export const KB_UPDATED_AT = '2026-12-01';
+export const KB_VERSION = '3.4.0';
+export const KB_UPDATED_AT = '2026-12-06';
 
 export const KB = {
     version: KB_VERSION,
@@ -226,6 +226,19 @@ export const KB = {
         { pattern: 'canva-site-verification', name: 'Canva', category: 'other' },
         { pattern: 'duo_sso_verification', name: 'Duo Security (Cisco)', category: 'other' },
         { pattern: 'cloudflare-verify', name: 'Cloudflare', category: 'other' },
+        // Colaboración y documentos (v5.4). Prefijos comprobados contra registros reales.
+        // No dicen nada del correo; la sección de ataques probables los usa para saber qué
+        // señuelos encajan con lo que la organización ya usa.
+        { pattern: 'zoom-domain-verification', name: 'Zoom', category: 'other' },
+        { pattern: 'webexdomainverification', name: 'Cisco Webex', category: 'other' },
+        { pattern: 'slack-domain-verification', name: 'Slack', category: 'other' },
+        { pattern: 'adobe-sign-verification', name: 'Adobe Acrobat Sign', category: 'other' },
+        { pattern: 'adobe-idp-site-verification', name: 'Adobe', category: 'other' },
+        { pattern: 'dropbox-domain-verification', name: 'Dropbox', category: 'other' },
+        { pattern: 'box-domain-verification', name: 'Box', category: 'other' },
+        { pattern: 'notion-domain-verification', name: 'Notion', category: 'other' },
+        { pattern: 'miro-verification', name: 'Miro', category: 'other' },
+        { pattern: 'smartsheet-site-validation', name: 'Smartsheet', category: 'other' },
         // Additional vendor TXT verifications
         { pattern: 'barracuda-domain-verification', name: 'Barracuda', category: 'seg' },
         { pattern: 'trendmicro-domain-verification', name: 'Trend Micro Email Security', category: 'seg' },
@@ -249,6 +262,34 @@ export const KB = {
         { pattern: 'vade-domain-verification', name: 'Vade', category: 'ices' },
         { pattern: 'darktrace-domain-verification', name: 'Darktrace / Email', category: 'ices' },
         { pattern: 'cyren-domain-verification', name: 'Cyren (Data443)', category: 'ices' },
+    ],
+    // Proveedores de identidad (IdP), reconocidos por la URL a la que se delega el inicio
+    // de sesión: la que da Microsoft para un dominio federado o la que el propio dominio
+    // publica en DNS (DirectFedAuthUrl, zoomadn). `hosts` casa por sufijo de nombre;
+    // `paths`, por la ruta, para los que se instalan en un servidor propio (AD FS,
+    // PingFederate…) y no tienen un dominio reconocible. `tenantFromHost` dice que la
+    // primera etiqueta del nombre es la organización dentro del servicio (adobe.okta.com).
+    identity_providers: [
+        { id: 'okta', name: 'Okta', hosts: ['okta.com', 'oktapreview.com', 'okta-emea.com', 'okta-gov.com'], tenantFromHost: true },
+        { id: 'duo', name: 'Duo (Cisco)', hosts: ['duosecurity.com'] },
+        { id: 'onelogin', name: 'OneLogin', hosts: ['onelogin.com'], tenantFromHost: true },
+        { id: 'pingone', name: 'PingOne (Ping Identity)', hosts: ['pingone.com', 'pingone.eu', 'pingone.asia', 'pingone.ca', 'pingidentity.com'] },
+        { id: 'jumpcloud', name: 'JumpCloud', hosts: ['jumpcloud.com'] },
+        { id: 'auth0', name: 'Auth0 (Okta)', hosts: ['auth0.com'], tenantFromHost: true },
+        { id: 'cyberark', name: 'CyberArk Identity', hosts: ['cyberark.cloud', 'idaptive.app', 'my.idaptive.app'] },
+        { id: 'google', name: 'Google', hosts: ['accounts.google.com'] },
+        { id: 'cloudflare_access', name: 'Cloudflare Access', hosts: ['cloudflareaccess.com'], tenantFromHost: true },
+        { id: 'workspace_one', name: 'Workspace ONE Access', hosts: ['vmwareidentity.com', 'workspaceoneaccess.com', 'vidmpreview.com'] },
+        { id: 'ibm_verify', name: 'IBM Security Verify', hosts: ['verify.ibm.com', 'ice.ibmcloud.com'] },
+        { id: 'secureauth', name: 'SecureAuth', hosts: ['secureauth.com'] },
+        { id: 'entra', name: 'Microsoft Entra ID', hosts: ['login.microsoftonline.com', 'sts.windows.net'] },
+        // Servidores propios: se reconocen por la ruta estándar del producto.
+        { id: 'adfs', name: 'AD FS (Microsoft)', paths: ['^/adfs/'], selfHosted: true },
+        { id: 'pingfederate', name: 'PingFederate', paths: ['^/idp/(?:[^/]+/)?prp\\.wsf', '^/idp/SSO\\.saml2', '^/idp/startSSO\\.ping'], selfHosted: true },
+        { id: 'shibboleth', name: 'Shibboleth', paths: ['^/idp/profile/'], selfHosted: true },
+        { id: 'netiq', name: 'NetIQ Access Manager', paths: ['^/nidp/'], selfHosted: true },
+        { id: 'forgerock', name: 'ForgeRock / PingAM', paths: ['^/(?:openam|am)/'], selfHosted: true },
+        { id: 'keycloak', name: 'Keycloak', paths: ['^/(?:auth/)?realms/[^/]+/protocol/'], selfHosted: true },
     ],
     // NS patterns to identify DNS providers (some imply email security services)
     ns_providers: [
