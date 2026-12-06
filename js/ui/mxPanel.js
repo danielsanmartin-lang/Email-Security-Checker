@@ -4,7 +4,7 @@ import { html, raw } from '../utils.js';
 import { identifyMX } from '../analyzer.js';
 import { translations } from '../i18n.js';
 import { getLanguage } from '../lang.js';
-import { displayInboundFilter, inboundFilterSource, displayMailHosting, mailHostingDetail, mailHostingPlatform, mailHostingEvidence, mailHostingNotes, entraTenantText, mxNetworkView } from '../viewmodel.js';
+import { displayInboundFilter, inboundFilterSource, displayMailHosting, mailHostingDetail, mailHostingPlatform, mailHostingEvidence, mailHostingNotes, entraTenantText, mxNetworkView, identityView } from '../viewmodel.js';
 
 export function renderMxPanel(domain, result) {
     const lang = getLanguage();
@@ -80,7 +80,24 @@ export function renderProviderPanel(result) {
             <div class="info-block__value">${displayInboundFilter(result, t)}</div>
             <div class="info-block__detail">${inboundFilterSource(result, t)}</div>
         </div>
-        ${hostingHtml}`;
+        ${hostingHtml}
+        ${identityHtml(result.identity, t)}`;
+}
+
+/**
+ * Quién gestiona el inicio de sesión: Microsoft (gestionado / federado con Okta, AD FS…)
+ * y los proveedores que publica el DNS del dominio.
+ */
+function identityHtml(identity, t) {
+    const v = identityView(identity, t);
+    if (!v) return raw('');
+    return html`<div class="info-block info-block--spaced identity-block">
+        <div class="info-block__label">${t.identity_label}</div>
+        <div class="info-block__value${raw(v.muted ? ' info-block__value--muted' : '')}">${v.value}</div>
+        ${v.detail ? html`<div class="info-block__detail">${v.detail}</div>` : raw('')}
+        ${v.notes.map(n => html`<div class="info-block__detail info-block__detail--muted">${n}</div>`)}
+        ${v.hints.length ? html`<div class="info-block__detail">${t.identity_dns_hint_label}: ${v.hints.join(' · ')}</div>` : raw('')}
+    </div>`;
 }
 
 /**

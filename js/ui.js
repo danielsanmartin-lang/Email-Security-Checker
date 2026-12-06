@@ -8,9 +8,10 @@ import { renderReputation } from './ui/reputationPanel.js';
 import { renderAdvancedDNS } from './ui/advancedDnsPanel.js';
 import { renderAwarenessVendors, analyzeHeaders } from './ui/awarenessPanel.js';
 import { renderLookalikes } from './ui/lookalikePanel.js';
+import { renderAttacksPanel } from './ui/attacksPanel.js';
 import { renderMailSubdomains } from './ui/mailSubdomainsPanel.js';
 import { renderScoreMethod } from './ui/scoreMethod.js';
-export { renderReputation, renderAdvancedDNS, renderAwarenessVendors, analyzeHeaders, renderLookalikes, renderMailSubdomains, renderScoreMethod, renderProviderPanel };
+export { renderReputation, renderAdvancedDNS, renderAwarenessVendors, analyzeHeaders, renderLookalikes, renderMailSubdomains, renderScoreMethod, renderProviderPanel, renderAttacksPanel };
 import { renderScorePanel, renderScoreBreakdown } from './ui/scorePanel.js';
 import { renderSummaryPanel } from './ui/summaryPanel.js';
 import { renderMxPanel, renderProviderPanel, renderSecurityLayersPanel } from './ui/mxPanel.js';
@@ -287,4 +288,5 @@ export function renderResults(domain, result) {
     renderLookalikes(result.lookalikeResult);
     renderMailSubdomains(result.mailSubdomains);
     renderScoreMethod(result);
+    renderAttacksPanel(result, domain);
 }

@@ -1,0 +1,14 @@
+# Cloudflare Worker que hace de puente hacia el servicio público de Microsoft que dice
+# cómo inicia sesión un dominio en Microsoft 365 (ver realm.js).
+#
+# Despliegue:  npx wrangler deploy --config worker/wrangler.toml
+# La app lo usa en https://esc-realm.<subdominio>.workers.dev/realm?domain=…
+name = "esc-realm"
+main = "realm.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+# Sin logs persistentes: el Worker no guarda qué dominios se consultan.
+[observability]
+enabled = false

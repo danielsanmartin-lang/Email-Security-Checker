@@ -8,6 +8,9 @@ import { RISK_RANK } from './lookalike.js';
 import { NEW_DOMAIN_DAYS } from './rdap.js';
 
 import {
+    identityView,
+    spoofingView,
+    attacksView,
     getCategoryLabel,
     formatProviderSource,
     displayProvider,
@@ -695,6 +698,39 @@ export function generateReportHTML() {
                         </div>`;
     }
 
+    // v5.4: ataques más probables (con la tarjeta de suplantación delante) e inicio de
+    // sesión. Los mismos textos que los paneles (viewmodel).
+    const H2 = 'color: #1e3a8a; margin-top: 25px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; font-family: sans-serif;';
+    const TONE = { danger: ['#dc2626', '#fef2f2'], warning: ['#b45309', '#fffbeb'], success: ['#047857', '#ecfdf5'] };
+    const spoof = spoofingView(currentResult, currentDomain, t);
+    const spoofHtml = spoof
+        ? `<div style="font-family: sans-serif; font-size: 13px; color: #334155; line-height: 1.5; background-color: ${TONE[spoof.tone][1]}; border-left: 3px solid ${TONE[spoof.tone][0]}; padding: 10px 12px; border-radius: 6px; margin-bottom: 12px;">`
+            + `<div style="font-size: 11px; text-transform: uppercase; color: #64748b;">${escapeHtml(t.spoof_card_label)}</div>`
+            + `<strong style="color: ${TONE[spoof.tone][0]};">${escapeHtml(spoof.title)}</strong>`
+            + `<p style="margin: 6px 0 4px;">${escapeHtml(spoof.text)}${spoof.example ? ` ${escapeHtml(spoof.example)}` : ''}</p>`
+            + (spoof.limit ? `<p style="margin: 0 0 4px;"><strong>${escapeHtml(t.spoof_limit_label)}:</strong> ${escapeHtml(spoof.limit)}</p>` : '')
+            + (spoof.fix ? `<p style="margin: 0;"><strong>${escapeHtml(t.spoof_fix_label)}:</strong> ${escapeHtml(spoof.fix)}</p>` : '')
+            + `</div>`
+        : '';
+    const attacks = attacksView(currentResult, currentDomain, t, getLocale(lang));
+    const attackItems = attacks.items.map(a => `<li style="margin-bottom: 10px;"><span style="color: ${TONE[a.tone][0]}; font-weight: 700;">[${escapeHtml(a.levelText)}]</span> <strong>${escapeHtml(a.title)}</strong><br>${escapeHtml(a.text)}<br><small style="color: #64748b;">${escapeHtml(t.attacks_evidence)}: ${escapeHtml(a.evidence.join(' · '))}</small></li>`).join('');
+    const attacksHtml = `<h2 style="${H2}">🎯 ${escapeHtml(t.panel_attacks_title)}</h2>`
+        + `<p style="font-family: sans-serif; font-size: 12.5px; color: #64748b; line-height: 1.5;">${escapeHtml(t.attacks_intro)}</p>`
+        + spoofHtml
+        + (attackItems
+            ? `<ul style="font-family: sans-serif; font-size: 13px; color: #334155; line-height: 1.5; padding-left: 20px;">${attackItems}</ul>`
+            : `<p style="font-family: sans-serif; font-size: 13px; color: #64748b;">${escapeHtml(t.attacks_none)}</p>`)
+        + (attacks.pending ? `<p style="font-family: sans-serif; font-size: 12px; color: #b45309; font-style: italic;">⚠ ${escapeHtml(t.attacks_pending_lookalikes)}</p>` : '');
+    const idv = identityView(currentResult.identity, t);
+    const identityHtml = idv
+        ? `<h2 style="${H2}">🔑 ${escapeHtml(t.identity_label)}</h2>`
+            + `<ul style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 15px 15px 15px 35px; border-radius: 8px; font-family: sans-serif; font-size: 13px;">`
+            + `<li><strong>${escapeHtml(idv.value)}</strong>${idv.detail ? `<br><small style="color: #64748b;">${escapeHtml(idv.detail)}</small>` : ''}</li>`
+            + idv.notes.map(n => `<li><small style="color: #64748b;">${escapeHtml(n)}</small></li>`).join('')
+            + (idv.hints.length ? `<li><strong>${escapeHtml(t.identity_dns_hint_label)}:</strong> ${escapeHtml(idv.hints.join(' · '))}</li>` : '')
+            + `</ul>`
+        : '';
+
     return `
         <div style="font-family: Arial, sans-serif; color: #1e293b; max-width: 800px; margin: 0 auto; line-height: 1.5; text-align: left;">
             <p style="font-size: 22px; font-weight: bold; margin: 0 0 15px 0;">${currentDomain}</p>
@@ -739,9 +775,12 @@ export function generateReportHTML() {
                 <li><strong>${rblSummaryLabel}:</strong> ${rblStatusVal}</li>
             </ul>
 
+            ${attacksHtml}
+
             ${methodHtml}
 
             ${mailHostingHtml}
+            ${identityHtml}
             ${segHtml}
             ${servicesHtml}
             ${awarenessHtml}
@@ -1033,6 +1072,34 @@ export function generateReportMarkdown() {
     }
 
     // 1. MX
+    // v5.4: ataques más probables (con la tarjeta de suplantación) e inicio de sesión.
+    lines.push('', `## ${t.panel_attacks_title}`, '', `> ${t.attacks_intro}`, '');
+    const spoof = spoofingView(currentResult, currentDomain, t);
+    if (spoof) {
+        lines.push(`**${t.spoof_card_label}** ${spoof.title}`, '', spoof.example ? `${spoof.text} ${spoof.example}` : spoof.text);
+        const extra = [
+            spoof.limit ? `- **${t.spoof_limit_label}:** ${spoof.limit}` : null,
+            spoof.fix ? `- **${t.spoof_fix_label}:** ${spoof.fix}` : null
+        ].filter(Boolean);
+        if (extra.length) lines.push('', ...extra);
+        lines.push('');
+    }
+    const attacks = attacksView(currentResult, currentDomain, t, locale);
+    if (attacks.items.length) {
+        attacks.items.forEach((a, i) => {
+            lines.push(`${i + 1}. **[${a.levelText}] ${a.title}** — ${a.text}`, `   *${t.attacks_evidence}: ${a.evidence.join(' · ')}*`);
+        });
+    } else {
+        lines.push(t.attacks_none);
+    }
+    if (attacks.pending) lines.push('', `> ⚠ ${t.attacks_pending_lookalikes}`);
+    const idv = identityView(currentResult.identity, t);
+    if (idv) {
+        lines.push('', `## ${t.identity_label}`, '', `- **${idv.value}**${idv.detail ? ` — ${idv.detail}` : ''}`);
+        for (const n of idv.notes) lines.push(`- ${n}`);
+        if (idv.hints.length) lines.push(`- **${t.identity_dns_hint_label}:** ${idv.hints.join(' · ')}`);
+    }
+
     lines.push('', `## 1. ${t.panel_mx_title}`, '');
     if (currentResult.mxRecords && currentResult.mxRecords.length > 0) {
         lines.push(`| ${mdCell(t.report_priority_label)} | Host | IPs / ASN | Flags |`, '| --- | --- | --- | --- |');

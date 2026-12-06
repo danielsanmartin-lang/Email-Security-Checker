@@ -2,7 +2,7 @@
 // El análisis completo de un dominio, sin nada de interfaz: consulta el DNS, analiza y
 // puntúa. Vive aparte de app.js (que pinta) para poder ejecutarse también fuera del
 // navegador, por ejemplo en la calibración de las letras (scripts/calibrate.mjs).
-import { getMX, getSPF, discoverDmarcPolicy, getDKIM, getBIMI, getSPFLookupTree, getHostNetworkInfo, checkRBL, getAllTXT, getMTASTS, getTLSRPT, getNS, getSRV, getDANE, getDNSSEC, checkDMARCExternalAuth, checkDomainExists, getAutodiscover, getIpIntel, getDkimSelectorChain, checkLookalikes, checkMailSubdomains, getEntraTenant, COMMON_DKIM_SELECTORS, discoverDKIMSelectors } from './api.js';
+import { getMX, getSPF, discoverDmarcPolicy, getDKIM, getBIMI, getSPFLookupTree, getHostNetworkInfo, checkRBL, getAllTXT, getMTASTS, getTLSRPT, getNS, getSRV, getDANE, getDNSSEC, checkDMARCExternalAuth, checkDomainExists, getAutodiscover, getIpIntel, getDkimSelectorChain, checkLookalikes, checkMailSubdomains, getEntraTenant, getIdentityRealm, COMMON_DKIM_SELECTORS, discoverDKIMSelectors } from './api.js';
 import { analyze, calculateScoreAndFindings, identifyTXTVerifications, identifyNSProvider, analyzeTLSRPT, reclassifyMailHosting } from './analyzer.js';
 import { KB } from './knowledge.js';
 import { generateLookalikes } from './lookalike.js';
@@ -13,6 +13,7 @@ import { getSettings } from './settings.js';
 import { extractRootDomain, abortError, isAbortError, swallow } from './utils.js';
 import { parseDMARC } from './parsers.js';
 import { evaluateDmarc } from './dmarc.js';
+import { classifyIdentity } from './identity.js';
 
 // Orquestación pura del análisis (sin DOM salvo el callback onStep). Devuelve el
 // result principal ya puntuado + promesas para las detecciones en segundo plano, que el
@@ -64,6 +65,11 @@ export async function performAnalysis(domain, dkimSelector = null, { onStep = ()
     const autodiscoverP = getAutodiscover(domain, opts);
     const entraP = background && getSettings().lookupEntraTenant
         ? getEntraTenant(domain, opts).catch(() => null)
+        : Promise.resolve(null);
+    // Cómo inicia sesión en Microsoft 365 (gestionado o federado con Okta, AD FS…). Va al
+    // Worker de la app, que pregunta a Microsoft: no ocupa la cola DNS.
+    const identityP = background && getSettings().lookupIdentityRealm
+        ? getIdentityRealm(domain, opts).catch(() => ({ status: 'unavailable' }))
         : Promise.resolve(null);
     // Certificate Transparency: la consulta más lenta. Es HTTP (no ocupa la cola DNS) y la
     // comparten awareness, hospedaje y subdominios con correo, así que sale ya.
@@ -278,8 +284,8 @@ export async function performAnalysis(domain, dkimSelector = null, { onStep = ()
     onStep('step-analysis', 'active');
 
     // Las ramas que quedan ya iban en marcha desde que se supo su dato de entrada.
-    const [dkimRecords, daneRecords, rblResults, signals, dmarcExternalAuth, mxIpsList] = await Promise.all([
-        dkimP, daneP, rblP, mailHostingP, externalAuthP, mxIpsP.catch(() => [])
+    const [dkimRecords, daneRecords, rblResults, signals, dmarcExternalAuth, mxIpsList, identityRealm] = await Promise.all([
+        dkimP, daneP, rblP, mailHostingP, externalAuthP, mxIpsP.catch(() => []), identityP
     ]);
     if (controller.signal.aborted) throw abortError();
     const mxDetails = (signals && signals.mxDetails) || Object.fromEntries(
@@ -329,6 +335,8 @@ export async function performAnalysis(domain, dkimSelector = null, { onStep = ()
     result.dmarcExternalAuth = dmarcExternalAuth;
     result.mxDetails = mxDetails;
     result.ipIntel = (signals && signals.ipIntel) || {};
+    // Quién gestiona el inicio de sesión: Microsoft (si se consultó) y lo que publica el DNS.
+    result.identity = classifyIdentity(identityRealm, allTxtRecords);
 
     result.scoreCard = calculateScoreAndFindings(result);
     // Momento real del escaneo: se fija una vez en el propio result y no se

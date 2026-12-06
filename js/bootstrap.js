@@ -423,6 +423,7 @@ export function init() {
         const contactHosts = document.getElementById('settings-contact-hosts');
         const loadBimi = document.getElementById('settings-load-bimi');
         const lookupEntra = document.getElementById('settings-entra');
+        const lookupIdentity = document.getElementById('settings-identity');
         const fingerprintsUrl = document.getElementById('settings-fingerprints-url');
         const toolInputs = {
             showDmarcReportViewer: document.getElementById('settings-tool-rua'),
@@ -449,6 +450,7 @@ export function init() {
             if (contactHosts) contactHosts.checked = !!s.contactAuditedHosts;
             if (loadBimi) loadBimi.checked = !!s.loadBimiLogos;
             if (lookupEntra) lookupEntra.checked = !!s.lookupEntraTenant;
+            if (lookupIdentity) lookupIdentity.checked = !!s.lookupIdentityRealm;
             fingerprintsUrl.value = s.fingerprintsUrl;
             for (const [key, input] of Object.entries(toolInputs)) {
                 if (input) input.checked = !!s[key];
@@ -484,6 +486,7 @@ export function init() {
                 contactAuditedHosts: !!contactHosts?.checked,
                 loadBimiLogos: !!loadBimi?.checked,
                 lookupEntraTenant: !!lookupEntra?.checked,
+                lookupIdentityRealm: !!lookupIdentity?.checked,
                 fingerprintsUrl: fingerprintsUrl.value.trim(),
                 showDmarcReportViewer: !!toolInputs.showDmarcReportViewer?.checked,
                 showDkimSelector: !!toolInputs.showDkimSelector?.checked,

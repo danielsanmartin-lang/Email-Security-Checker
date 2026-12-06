@@ -1,5 +1,5 @@
 import { performAnalysis } from './analysis.js';
-import { renderResults, renderAwarenessVendors, renderLookalikes, renderMailSubdomains, renderProviderPanel, showSection, setStep } from './ui.js';
+import { renderResults, renderAwarenessVendors, renderLookalikes, renderMailSubdomains, renderProviderPanel, showSection, setStep, renderAttacksPanel } from './ui.js';
 import { getLanguage } from './lang.js';
 import { translations } from './i18n.js';
 import { normalizeDomain, isValidDomain } from './utils.js';
@@ -112,6 +112,7 @@ export async function runAnalysis(domain, dkimSelector = null) {
         whenCurrent(lookalikePromise, (lookalikeResult) => {
             result.lookalikeResult = lookalikeResult;
             renderLookalikes(lookalikeResult);
+            renderAttacksPanel(result, domain);
         });
         // Certificados y fecha de registro rellenan el mismo objeto: cada uno repinta al llegar.
         for (const p of [lookalikeCertsPromise, lookalikeAgesPromise]) {
@@ -119,6 +120,7 @@ export async function runAnalysis(domain, dkimSelector = null) {
                 if (!lookalikeResult) return;
                 result.lookalikeResult = lookalikeResult;
                 renderLookalikes(lookalikeResult);
+                renderAttacksPanel(result, domain);
             });
         }
         whenCurrent(mailSubdomainsPromise, (mailSubdomains) => {
@@ -130,6 +132,7 @@ export async function runAnalysis(domain, dkimSelector = null) {
             if (!mailHosting) return;
             result.mailHosting = mailHosting;
             renderProviderPanel(result);
+            renderAttacksPanel(result, domain);
         });
     } catch (err) {
         if (isStale()) return;
