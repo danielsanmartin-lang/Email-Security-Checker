@@ -687,7 +687,7 @@ export function spoofingView(result, domain, t) {
 }
 
 /**
- * Ataques más probables (assessLikelyAttacks), traducidos: cada uno con su nivel, título,
+ * Posibles ataques (assessLikelyAttacks), traducidos: cada uno con su nivel, título,
  * explicación y la prueba en la que se apoya.
  * @returns {{ items: Array<{ id: string, level: string, levelText: string, tone: string, title: string, text: string, evidence: string[] }>, pending: boolean }}
  */

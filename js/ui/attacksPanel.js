@@ -1,5 +1,5 @@
 // ui/attacksPanel.js
-// Panel "Ataques más probables": lo que encaja con la huella pública del dominio (reglas
+// Panel "Posibles ataques a los que está expuesto": lo que encaja con la huella pública del dominio (reglas
 // fijas de attacks.js, textos de viewmodel.js). Informa, no puntúa. Se repinta cuando
 // llegan los dominios parecidos, que añaden o quitan el fraude desde un parecido.
 import { html, raw } from '../utils.js';

@@ -33,7 +33,7 @@ const okta = () => classifyIdentity({ status: 'ok', namespaceType: 'Federated', 
 beforeAll(async () => { await ensureLanguage('en'); await ensureLanguage('de'); });
 beforeEach(() => { localStorage.setItem('lang', 'es'); });
 
-describe('panel de ataques más probables', () => {
+describe('panel de posibles ataques', () => {
     it('pinta cada ataque con su nivel y su prueba, y la insignia cuenta los de prioridad alta', () => {
         document.body.innerHTML = '<span id="attacks-badge"></span><div id="attacks-body"></div>';
         const r = result('v=DMARC1; p=none', { txtVerifications: [{ name: 'DocuSign' }] });
