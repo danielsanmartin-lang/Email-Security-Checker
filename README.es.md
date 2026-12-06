@@ -264,7 +264,16 @@ Cada push/PR ejecuta en CI mediante GitHub Actions:
 
 > El detalle de las versiones recientes vive ahora en **[CHANGELOG.md](CHANGELOG.md)** (formato Keep a Changelog). Abajo se conserva el historial largo por compatibilidad.
 
-### v5.4.0 — Inicio de sesión, suplantación y ataques más probables (Actual)
+### v5.5.0 — Veredictos más precisos: parecidos propios, higiene SPF, conflictos SRV y preparación para enforcement (Actual)
+
+Ver **[CHANGELOG.md](CHANGELOG.md)**. En una línea: los dominios parecidos propios se reconocen
+también por destino DMARC corporativo o token TXT idéntico; el tenant de Entra deja de inflar
+la confianza de buzones de otros proveedores; se detectan conflictos de `_autodiscover._tcp` SRV,
+`include:` duplicados, IPs directas e `include:` de marca propia en SPF; los dominios listos
+para activar `p=reject` muestran su nota proyectada; y `p=quarantine` se muestra como
+*Protegido (cuarentena)*.
+
+### v5.4.0 — Inicio de sesión, suplantación y ataques más probables
 
 Ver **[CHANGELOG.md](CHANGELOG.md)**. En una línea: el inicio de sesión de Microsoft 365 como
 gestionado o federado (y con qué proveedor de identidad), una tarjeta de suplantación en

@@ -22,6 +22,7 @@ const fillVars = (text, values) => Object.entries(values)
 export function getCategoryLabel(svc, lang) {
     if (!svc) return '';
     const t = translations[lang] || translations.es;
+    if (svc.sameBrand && t.cat_own_brand) return t.cat_own_brand;
     const catLabel = svc.cat_label || svc.catLabel || '';
     if (t.category_labels && t.category_labels[catLabel]) {
         return t.category_labels[catLabel];
@@ -273,6 +274,9 @@ export function rblListedCount(rblResults) {
 /** Texto del grado de postura de seguridad. */
 export function postureText(t, posture) {
     if (!posture) return '';
+    if (posture.key === 'protected' && posture.mode === 'quarantine' && t.posture_protected_quarantine) {
+        return t.posture_protected_quarantine;
+    }
     return t[`posture_${posture.key}`] || posture.grade || '';
 }
 
@@ -305,9 +309,16 @@ export function scoreFormula(t, scoreCard, locale = 'es-ES') {
         .map(c => `${t[c.labelKey] || c.id} ${c.score} × ${pct(c.share)}`);
     const weighted = typeof scoreCard.weighted === 'number' ? scoreCard.weighted : scoreCard.score;
     const formula = parts.length ? `${parts.join(' + ')} = ${num(weighted)}` : '';
-    const cap = scoreCard.cap
+    let cap = scoreCard.cap
         ? (t[`score_cap_${scoreCard.cap.key}`] || '').split('{cap}').join(String(scoreCard.cap.value))
         : null;
+    if (cap && scoreCard.enforcementReady && t.score_cap_ready_hint) {
+        const ready = fillVars(t.score_cap_ready_hint, {
+            score: scoreCard.enforcementReady.score,
+            grade: scoreCard.enforcementReady.grade
+        });
+        cap = `${cap} ${ready}`;
+    }
     const final = (t.method_final || '{score} ({grade})')
         .split('{score}').join(String(scoreCard.score))
         .split('{grade}').join(scoreCard.grade);
@@ -426,6 +437,8 @@ export function lookalikeRiskView(f, t, locale = 'es-ES') {
     const reasonText = (r) => {
         switch (r.key) {
             case 'own': return t.lookalike_own_hint;
+            case 'own_dmarc': return t.lookalike_own_dmarc_hint;
+            case 'own_txt': return t.lookalike_own_txt_hint;
             case 'new': return fillVars(t.risk_reason_new, { ago: daysAgoText(t, r.days) });
             case 'cert_new': return fillVars(t.risk_reason_cert_new, { ago: daysAgoText(t, r.days) });
             case 'first_cert': return fillVars(t.risk_reason_first_cert, { ago: daysAgoText(t, r.days) });
@@ -580,7 +593,7 @@ export function mxNetworkView(mxHost, result) {
 export function findingTargetPanel(findingKey) {
     const key = String(findingKey || '');
     if (key.startsWith('finding_spf') || key.includes('spf_')) return 'panel-spf';
-    if (key.startsWith('finding_dmarc')) return key.includes('rua') || key.includes('external_auth') ? 'panel-dmarc-reporting' : 'panel-dmarc';
+    if (key.startsWith('finding_dmarc') || key === 'finding_enforcement_ready') return key.includes('rua') || key.includes('external_auth') ? 'panel-dmarc-reporting' : 'panel-dmarc';
     if (key.startsWith('finding_dkim')) return 'panel-dkim';
     if (key.startsWith('finding_bimi')) return 'panel-bimi';
     if (key.startsWith('finding_mx') || key === 'finding_null_mx') return 'panel-mx';

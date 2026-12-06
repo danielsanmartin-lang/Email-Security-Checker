@@ -842,7 +842,7 @@ export function generateReportHTML() {
                     <th style="padding: 10px; border: 1px solid #e2e8f0; font-weight: bold; text-align: left;">${t.spf_header_service}</th>
                 </tr>
                 ${currentResult.spfEntries.map(e => {
-                    const svc = identifySPFService(e.value);
+                    const svc = identifySPFService(e.value, currentDomain);
                     let svcName = '—';
                     if (svc) {
                         const localizedCatLabel = getCategoryLabel(svc, lang);
@@ -1138,7 +1138,7 @@ export function generateReportMarkdown() {
     if (currentResult.spfEntries && currentResult.spfEntries.length > 0) {
         lines.push('', `| ${mdCell(t.spf_header_prefix)} | ${mdCell(t.spf_header_type)} | ${mdCell(t.spf_header_value)} | ${mdCell(t.spf_header_result || 'Result')} | ${mdCell(t.spf_header_service)} |`, '| --- | --- | --- | --- | --- |');
         for (const e of currentResult.spfEntries) {
-            const svc = identifySPFService(e.value);
+            const svc = identifySPFService(e.value, currentDomain);
             const svcName = svc ? `${svc.name} (${getCategoryLabel(svc, lang)})` : (e.type === 'v' ? t.spf_version : e.type === 'all' ? t.spf_default_policy : '—');
             const spfRes = spfQualifierResult(e.qualifier);
             let resTxt = spfRes.text;

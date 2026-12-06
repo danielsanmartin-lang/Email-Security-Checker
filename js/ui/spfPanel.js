@@ -92,7 +92,7 @@ export function renderSpfPanel(result) {
     spfTbody.innerHTML = '';
     
     for (const entry of result.spfEntries) {
-        const svc = identifySPFService(entry.value);
+        const svc = identifySPFService(entry.value, result.domain || '');
         const prefixDisplay = entry.qualifier === '+' ? '+' : entry.qualifier === '-' ? '-' : entry.qualifier === '~' ? '~' : entry.qualifier === '?' ? '?' : '';
         
         const spfRes = spfQualifierResult(entry.qualifier);
@@ -115,9 +115,9 @@ export function renderSpfPanel(result) {
 
         let svcHTML = html`<span class="no-data">—</span>`;
         if (svc) {
-            const catClass = `cat--${svc.category}`;
+            const catClass = svc.sameBrand ? 'cat--email' : `cat--${svc.category}`;
             const localizedCatLabel = getCategoryLabel(svc, lang);
-            if (svc.is_unknown) {
+            if (svc.is_unknown && !svc.sameBrand) {
                 // El dominio viaja en data-kb-domain (nunca en un onclick inline):
                 // procede del registro SPF remoto y podría inyectar JS.
                 svcHTML = html`<span class="spf-service">${svc.name}</span><button type="button" class="spf-service__category spf-service__category--btn ${raw(catClass)}" title="${t.add_to_db_tooltip}" data-kb-domain="${svc.search_query || ''}">${t.add_to_db}</button>`;

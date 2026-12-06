@@ -2,7 +2,7 @@ import { parseMTASTSPolicy, validateMTASTSPolicy, extractTxtValue, parseDMARC } 
 import { getSettings, resolverChain } from './settings.js';
 import { isValidDomain, extractRootDomain, isSameOrSubdomain, abortError, isAbortError, swallow, timeoutSignal } from './utils.js';
 import { treeWalkTargets, selectOrgDomain } from './dmarc.js';
-import { classifyLookalike, ownershipLinks, isDeliverableMx } from './lookalike.js';
+import { lookalikeOwnershipReason, ownershipLinks, extractDmarcReportAddrs, extractVerificationTokens, isDeliverableMx } from './lookalike.js';
 import { classifyMailSubdomain } from './mailSubdomains.js';
 
 // ===== DNS Cache =====
@@ -1621,10 +1621,14 @@ export async function checkLookalikes(candidates, baseline, opts = {}) {
             .catch(() => null);
         const [ns, txt, dmarc] = await Promise.all([getNS(candidate.domain, opts), txtOf(candidate.domain), txtOf(`_dmarc.${candidate.domain}`)]);
         const links = ownershipLinks(txt || [], dmarc || []);
+        const dmarcAddrs = extractDmarcReportAddrs(dmarc || []);
+        const txtTokens = extractVerificationTokens(txt || []);
         // El SPF dice si puede enviar correo en su nombre (lo usa assessLookalikeRisk): null
         // si no publica, undefined si no se pudo consultar.
         const spf = txt ? (txt.find(v => /^v=spf1\b/i.test(v.trim())) || null) : undefined;
-        found.push({ ...candidate, index, mx, ns, spf, kind: classifyLookalike({ mx, ns, links }, baseline) });
+        const ownReason = lookalikeOwnershipReason({ mx, ns, links, dmarcAddrs, txtTokens }, baseline);
+        const kind = ownReason ? 'own' : 'mx';
+        found.push({ ...candidate, index, mx, ns, spf, kind, ...(ownReason ? { ownReason } : {}) });
     }));
     // Primero lo que puede recibir correo y no es del auditado; dentro de cada grupo, el
     // orden de prioridad del generador.

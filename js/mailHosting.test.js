@@ -415,4 +415,18 @@ describe('classifyMailHosting: tenant de Microsoft Entra (v5.2)', () => {
             expect(r.evidence).toEqual([]);
         }
     });
+
+    it('NO suma confianza a buzones confirmados en Google Workspace ni en otro proveedor distinto de Microsoft', () => {
+        const googleSin = classifyMailHosting(cabify);
+        const googleCon = classifyMailHosting({ ...cabify, entraTenant: tenant });
+        expect(googleCon.platform).toBe('google');
+        expect(googleCon.confidence).toBe(googleSin.confidence);
+        expect(googleCon.evidence.some(e => e.signal === 'entra_tenant')).toBe(false);
+        expect(googleCon.entraTenant).toEqual({ id: 't-1', region: 'EU', cloud: 'microsoftonline.com' });
+
+        const zoho = { domain: 'acme.com', mxIds: [{ host: 'mx.zoho.com', type: 'provider', name: 'Zoho Mail' }] };
+        const zohoCon = classifyMailHosting({ ...zoho, entraTenant: tenant });
+        expect(zohoCon.evidence.some(e => e.signal === 'entra_tenant')).toBe(false);
+        expect(zohoCon.confidence).toBe(classifyMailHosting(zoho).confidence);
+    });
 });

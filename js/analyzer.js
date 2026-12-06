@@ -99,7 +99,7 @@ export function isSameBrand(rootA, rootB) {
 // (para no depender del analizador). Se re-exporta para no romper los imports previos.
 export { extractRootDomain } from './utils.js';
 
-export function identifySPFService(value) {
+export function identifySPFService(value, domain = '') {
     if (!value || value.startsWith('(self)')) return null;
     // La máscara CIDR (`a:mail.acme.com/24`) no forma parte del nombre del servicio.
     const v = value.toLowerCase().replace(/(\/\d{1,3})?(\/\/\d{1,3})?$/, '');
@@ -110,11 +110,19 @@ export function identifySPFService(value) {
     if (v.includes('.')) {
         const cleanDomain = v.replace(/^(include:|a:|mx:|ptr:)/, '');
         const rootDomain = extractRootDomain(cleanDomain);
+        const d = String(domain || '').toLowerCase().replace(/\.$/, '');
+        const domainRoot = d ? extractRootDomain(d) : '';
+        const validHost = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(cleanDomain);
+        const sameBrand = !!(validHost && d && (
+            isSameOrSubdomain(cleanDomain, d)
+            || (domainRoot && rootDomain && isSameBrand(rootDomain, domainRoot))
+        ));
         return {
             name: rootDomain,
             category: 'unknown',
             cat_label: 'Desconocido',
             is_unknown: true,
+            ...(sameBrand ? { sameBrand: true } : {}),
             search_query: cleanDomain
         };
     }
@@ -224,6 +232,43 @@ export function collectSpfDomains(tree, acc = []) {
         if (child.tree) collectSpfDomains(child.tree, acc);
     }
     return acc;
+}
+
+/**
+ * Detecta destinos `include:` evaluados más de una vez en el árbol SPF (p. ej. un
+ * include directo que además vuelve a incluirse dentro de otro include). Cada
+ * repetición desperdicia consultas hacia el límite duro de 10 (RFC 7208 §4.6.4).
+ * @returns {{ targets: string[], wastedLookups: number }}
+ */
+export function collectSpfDuplicateIncludes(tree) {
+    if (!tree || !tree.children) return { targets: [], wastedLookups: 0 };
+    const counts = new Map();
+    const unitCost = new Map();
+    const walk = (node) => {
+        if (!node || !node.children) return;
+        for (const child of node.children) {
+            const isLoop = !!(child.tree && child.tree.error === 'loop');
+            if (child.type === 'include' && child.target && !isLoop) {
+                const target = String(child.target).toLowerCase();
+                counts.set(target, (counts.get(target) || 0) + 1);
+                if (!unitCost.has(target)) {
+                    const nested = child.tree && typeof child.tree.lookups === 'number' ? child.tree.lookups : 0;
+                    unitCost.set(target, 1 + nested);
+                }
+            }
+            if (child.tree && !isLoop) walk(child.tree);
+        }
+    };
+    walk(tree);
+    const targets = [];
+    let wastedLookups = 0;
+    for (const [target, count] of counts.entries()) {
+        if (count > 1) {
+            targets.push(target);
+            wastedLookups += (count - 1) * (unitCost.get(target) || 1);
+        }
+    }
+    return { targets, wastedLookups };
 }
 
 const DEFAULT_SEG_WEIGHTS = { mx: 0.9, mta_sts: 0.8, txt: 0.7, spf: 0.6, spf_nested: 0.5, dkim: 0.6 };
@@ -463,7 +508,7 @@ export function analyze(mxRecords, spfRaw, dmarcRaw, advancedData = {}) {
     const spfServices = [];
     for (const entry of spfEntries) {
         if (entry.type === 'include' || entry.type === 'a' || entry.type === 'redirect') {
-            const svc = identifySPFService(entry.value);
+            const svc = identifySPFService(entry.value, domain);
             if (svc) {
                 if (!provider && svc.category === 'email') {
                     provider = svc.name;
@@ -546,6 +591,7 @@ export function analyze(mxRecords, spfRaw, dmarcRaw, advancedData = {}) {
     });
 
     const out = {
+        ...(domain ? { domain } : {}),
         provider, providerIdentified, providerSource, segList, icesList,
         inboundFilter,
         mailHosting,
@@ -808,6 +854,40 @@ function hasDaneOf(result) {
     return Object.values(result.daneRecords).some(arr => arr && arr.length > 0);
 }
 
+const M365_AUTODISCOVER_RE = /(^|\.)(outlook\.com|office365\.com|office365\.us|microsoft\.com|microsoftonline\.com)$/;
+const GOOGLE_AUTODISCOVER_RE = /(^|\.)(google\.com|googlemail\.com)$/;
+
+/**
+ * Comprueba si el destino de `_autodiscover._tcp` SRV contradice la plataforma de buzón
+ * confirmada en la nube (p. ej. un resto de cPanel o hosting antiguo en un dominio cuyos
+ * buzones están en Microsoft 365 o Google Workspace). Un destino bajo el propio dominio
+ * o marca no se marca como conflicto (puede ser infraestructura propia o híbrida).
+ */
+export function detectAutodiscoverSrvConflict(target, result) {
+    const host = String(target || '').toLowerCase().replace(/\.$/, '');
+    if (!host || !host.includes('.')) return null;
+    const mh = result && result.mailHosting;
+    if (!mh || mh.kind !== 'cloud') return null;
+
+    const domain = String(result.domain || result.dmarcPolicyDomain || '').toLowerCase().replace(/\.$/, '');
+    const org = String(result.dmarcOrgDomain || '').toLowerCase().replace(/\.$/, '');
+    if (domain && isSameOrSubdomain(host, domain)) return null;
+    if (org && isSameOrSubdomain(host, org)) return null;
+    if (domain) {
+        const hostRoot = extractRootDomain(host);
+        const domainRoot = extractRootDomain(domain);
+        if (hostRoot && domainRoot && (hostRoot === domainRoot || isSameBrand(hostRoot, domainRoot))) return null;
+    }
+
+    if (mh.platform === 'm365' && !M365_AUTODISCOVER_RE.test(host)) {
+        return { platform: 'm365', platformName: 'Microsoft 365' };
+    }
+    if (mh.platform === 'google' && !GOOGLE_AUTODISCOVER_RE.test(host)) {
+        return { platform: 'google', platformName: 'Google Workspace' };
+    }
+    return null;
+}
+
 // Cada evaluador devuelve { points, findings[] }. El orden de las claves define el orden
 // de presentación de los findings. El nombre de cada regla (con el que se busca su
 // presupuesto en CHECK_BUDGETS) es la CLAVE, no `Function.name`: al minificar, las
@@ -946,20 +1026,51 @@ const SCORE_CHECKS = Object.entries({
             permError = true;
             findings.push({ status: 'error', key: 'finding_spf_lookups_err', replacements: { '{lookups}': spfLookups } });
         }
+        const dupes = collectSpfDuplicateIncludes(result.spfTree);
+        if (dupes.targets.length > 0) {
+            findings.push({
+                status: spfLookups >= 8 ? 'warning' : 'info',
+                key: 'finding_spf_duplicate_includes',
+                replacements: { '{targets}': dupes.targets.join(', '), '{extra}': String(dupes.wastedLookups) }
+            });
+        }
         // Un PermError (include roto, errata, >2 void lookups, >10 lookups) hace que
         // ningún receptor pueda evaluar el SPF: vale lo mismo que no tenerlo.
         if (permError) points = 0;
         return { points: Math.max(0, points), findings };
     },
 
-    // Superficie de envío: cuántos servicios de terceros puede usar cualquiera con acceso a
-    // ellos para enviar como el dominio y pasar el SPF. No puntúa (tenerlos no es un fallo),
-    // pero cada uno es una cuenta más que proteger.
+    // Superficie de envío: cuántos servicios de terceros (y rangos IP directos) puede usar
+    // cualquiera con acceso a ellos para enviar como el dominio y pasar el SPF. No puntúa
+    // (tenerlos no es un fallo), pero cada uno es una cuenta o servidor más que proteger.
     senderSurface(result) {
         const names = [...new Set((result.spfServices || []).map(s => s.name).filter(Boolean))];
-        if (!names.length) return { points: 0, findings: [] };
+        const directIps = (result.spfEntries || []).filter(
+            e => (e.type === 'ip4' || e.type === 'ip6') && (!e.qualifier || e.qualifier === '+')
+        );
+        if (!names.length && !directIps.length) return { points: 0, findings: [] };
         const MAX_LISTED = 8;
         const listed = names.length > MAX_LISTED ? `${names.slice(0, MAX_LISTED).join(', ')}…` : names.join(', ');
+        if (names.length && directIps.length) {
+            return {
+                points: 0,
+                findings: [{
+                    status: 'info',
+                    key: 'finding_sender_surface_with_ips',
+                    replacements: { '{count}': String(names.length), '{services}': listed, '{ips}': String(directIps.length) }
+                }]
+            };
+        }
+        if (directIps.length) {
+            return {
+                points: 0,
+                findings: [{
+                    status: 'info',
+                    key: 'finding_sender_surface_ips_only',
+                    replacements: { '{ips}': String(directIps.length) }
+                }]
+            };
+        }
         return {
             points: 0,
             findings: [{ status: 'info', key: 'finding_sender_surface', replacements: { '{count}': String(names.length), '{services}': listed } }]
@@ -1495,7 +1606,17 @@ const SCORE_CHECKS = Object.entries({
     srv(result) {
         const findings = [];
         if (result.srvRecords && result.srvRecords.autodiscover && result.srvRecords.autodiscover.length > 0) {
-            findings.push({ status: 'info', key: 'finding_srv_autodiscover_ok', replacements: { '{target}': result.srvRecords.autodiscover[0].target } });
+            const target = result.srvRecords.autodiscover[0].target;
+            const conflict = detectAutodiscoverSrvConflict(target, result);
+            if (conflict) {
+                findings.push({
+                    status: 'warning',
+                    key: 'finding_srv_autodiscover_conflict',
+                    replacements: { '{target}': target, '{platform}': conflict.platformName }
+                });
+            } else {
+                findings.push({ status: 'info', key: 'finding_srv_autodiscover_ok', replacements: { '{target}': target } });
+            }
         }
         return { points: 0, findings };
     }
@@ -1660,10 +1781,55 @@ export function calculateScoreAndFindings(result) {
     }
     const grade = letterGrade(score);
 
+    // ¿Está todo listo para activar enforcement (p=reject) sin dar un salto a ciegas?
+    // Cuando DMARC está en modo monitorización pero SPF, DKIM e informes RUA ya están
+    // sanos, se calcula la nota exacta que alcanzaría solo pasando a p=reject: así el
+    // techo de 45 (D) no esconde la diferencia entre "sin preparar" y "a un cambio DNS".
+    let enforcementReady = null;
+    if (cap && cap.key === 'no_enforcement' && ev && ev.processing === 'full' && ev.effective.floor === 'none') {
+        const spfCheck = byId('spf');
+        const dkimCheck = byId('dkim');
+        const repCheck = byId('dmarcReporting');
+        const dmarcCheck = byId('dmarc');
+        const spfReady = spfCheck && !spfCheck.unevaluable && spfCheck.earned >= SCORE_WEIGHTS.spfSoftfailNoDmarc;
+        const dkimReady = dkimCheck && !dkimCheck.unevaluable && dkimCheck.earned >= SCORE_WEIGHTS.dkim1024;
+        const repReady = repCheck && !repCheck.unevaluable && repCheck.earned >= SCORE_WEIGHTS.dmarcReporting - 1;
+        if (spfReady && dkimReady && repReady && dmarcCheck && anti && anti.max > 0) {
+            const { entry: allEntry } = effectiveSpfAll(result);
+            const spfDelta = allEntry && allEntry.qualifier === '~'
+                ? Math.min(spfCheck.max - spfCheck.earned, SCORE_WEIGHTS.spfPass - SCORE_WEIGHTS.spfSoftfailNoDmarc)
+                : 0;
+            const projectedAntiEarned = Math.min(anti.max, anti.earned + (dmarcCheck.max - dmarcCheck.earned) + spfDelta);
+            const projectedWeighted = totalWeight > 0
+                ? counted.reduce((sum, c) => {
+                    const earned = c.id === 'antispoof' ? projectedAntiEarned : c.earned;
+                    return sum + (earned / c.max) * 100 * c.weight;
+                }, 0) / totalWeight
+                : 0;
+            let projectedScore = Math.round(projectedWeighted);
+            const projectedVerified = (spfCheck.earned + spfDelta) === spfCheck.max
+                && dkimCheck.earned === dkimCheck.max
+                && repCheck.earned === repCheck.max;
+            if (!projectedVerified && projectedScore > UNVERIFIED_CAP) projectedScore = UNVERIFIED_CAP;
+            const projectedGrade = letterGrade(projectedScore);
+            if (projectedScore > score) {
+                enforcementReady = { score: projectedScore, grade: projectedGrade };
+                findings.push({
+                    status: 'info',
+                    key: 'finding_enforcement_ready',
+                    replacements: { '{score}': String(projectedScore), '{grade}': projectedGrade }
+                });
+            }
+        }
+    }
+
     const level = protectionLevelOf(result, ev);
     // `posture` se mantiene por compatibilidad con quien lo lee (postureText, informe):
-    // es el nivel de protección contra suplantación.
-    const posture = { key: level, class: LEVEL_CLASS[level] };
+    // es el nivel de protección contra suplantación. Cuando el nivel es `protected` por
+    // `quarantine` (y no `reject`), se indica en `mode` para que la pastilla diga
+    // "Protegido (cuarentena)" y encaje con el aviso de riesgo medio en Posibles ataques.
+    const postureMode = level === 'protected' && ev ? ev.effective.floor : null;
+    const posture = { key: level, class: LEVEL_CLASS[level], ...(postureMode ? { mode: postureMode } : {}) };
 
     // --- Ejes de filtrado y transporte, para sus pastillas ---
     const inbound = inboundFilterOf(result);
@@ -1686,6 +1852,7 @@ export function calculateScoreAndFindings(result) {
         score,
         grade,
         cap,
+        enforcementReady,
         weighted: weightedRaw,
         cardClass: cardClassOf(grade),
         findings,
