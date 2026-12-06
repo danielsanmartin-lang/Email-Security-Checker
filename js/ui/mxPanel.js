@@ -81,15 +81,15 @@ export function renderProviderPanel(result) {
             <div class="info-block__detail">${inboundFilterSource(result, t)}</div>
         </div>
         ${hostingHtml}
-        ${identityHtml(result.identity, t)}`;
+        ${identityHtml(result.identity, t, result.mailHosting && result.mailHosting.platform)}`;
 }
 
 /**
  * Quién gestiona el inicio de sesión: Microsoft (gestionado / federado con Okta, AD FS…)
  * y los proveedores que publica el DNS del dominio.
  */
-function identityHtml(identity, t) {
-    const v = identityView(identity, t);
+function identityHtml(identity, t, platform) {
+    const v = identityView(identity, t, platform);
     if (!v) return raw('');
     return html`<div class="info-block info-block--spaced identity-block">
         <div class="info-block__label">${t.identity_label}</div>

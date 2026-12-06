@@ -994,6 +994,7 @@ export default {
     identity_dns_only: "Keine Abfrage bei Microsoft: nur, was ihr DNS veröffentlicht",
     identity_seamless_sso: "Mit Desktop-Einmalanmeldung (Seamless SSO): Ein lokales Active Directory ist mit Microsoft synchronisiert.",
     identity_limit_note: "„Verwaltet“ schließt einen anderen Anbieter (Okta, Duo…) für andere Anwendungen oder als MFA nicht aus: Es sagt nur, wer die Microsoft-365-Anmeldung prüft.",
+    identity_mailbox_elsewhere: "Die Postfächer liegen bei {platform}: Die Domain ist bei Microsoft registriert, aber womöglich nur für andere Dienste (Teams, Power BI, Azure…).",
     identity_brand: "Name der Organisation bei Microsoft: {brand}",
     identity_dns_hint_label: "Im DNS veröffentlichter Identitätsanbieter",
     identity_dns_source_directfed: "Microsoft-Entra-Direktverbund mit anderen Organisationen (TXT DirectFedAuthUrl)",

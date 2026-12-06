@@ -601,7 +601,9 @@ const listText = (items, locale) => {
  * nada que decir (consulta apagada y DNS sin pistas, o dominio de cuentas personales).
  * @returns {{ value: string, detail: string, notes: string[], hints: string[], muted: boolean } | null}
  */
-export function identityView(identity, t) {
+const MAILBOX_ELSEWHERE = new Set(['google', 'own', 'hosted']);
+
+export function identityView(identity, t, platform) {
     if (!identity) return null;
     const hints = (identity.dnsHints || []).map((h) => {
         const who = h.name || h.host || '';
@@ -641,7 +643,11 @@ export function identityView(identity, t) {
             value = t.identity_dns_only;
             muted = true;
     }
-    if (identity.brand && (identity.realm === 'managed' || identity.realm === 'federated')) {
+    const inTenant = identity.realm === 'managed' || identity.realm === 'federated';
+    if (inTenant && MAILBOX_ELSEWHERE.has(platform)) {
+        notes.unshift(fillVars(t.identity_mailbox_elsewhere, { platform: t[`mh_platform_${platform}`] || platform }));
+    }
+    if (identity.brand && inTenant) {
         notes.unshift(fillVars(t.identity_brand, { brand: identity.brand }));
     }
     return { value, detail, notes, hints, muted };

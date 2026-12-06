@@ -144,6 +144,17 @@ describe('inicio de sesión (panel del proveedor)', () => {
         expect(el.textContent).toContain(t.identity_seamless_sso);
     });
 
+    it('en un tenant de Microsoft pero con buzones en Google lo aclara', () => {
+        const managed = classifyIdentity({ status: 'ok', namespaceType: 'Managed', brand: 'Acme' });
+        const v = identityView(managed, t, 'google');
+        expect(v.notes).toContain('Los buzones están en Google Workspace: el dominio está dado de alta en Microsoft, pero quizá solo para otros servicios (Teams, Power BI, Azure…).');
+        expect(identityView(managed, t, 'm365').notes.join(' ')).not.toContain('Los buzones');
+        expect(identityView(managed, t).notes.join(' ')).not.toContain('Los buzones');
+        const el = mount();
+        renderProviderPanel({ ...base, mailHosting: { platform: 'google' }, identity: managed });
+        expect(el.textContent).toContain('Los buzones están en Google Workspace');
+    });
+
     it('un fallo de la consulta se dice como fallo, y el DNS añade lo que publica', () => {
         const el = mount();
         renderProviderPanel({ ...base, identity: classifyIdentity({ status: 'unavailable' }, ['DirectFedAuthUrl=https://acme.okta.com/app/x/sso/saml']) });

@@ -994,6 +994,7 @@ export default {
     identity_dns_only: "Sin consulta a Microsoft: solo lo que publica su DNS",
     identity_seamless_sso: "Con inicio de sesión único de escritorio (Seamless SSO): hay un Active Directory local sincronizado con Microsoft.",
     identity_limit_note: "«Gestionado» no excluye otro proveedor (Okta, Duo…) para otras aplicaciones o como MFA: solo dice quién valida el inicio de sesión de Microsoft 365.",
+    identity_mailbox_elsewhere: "Los buzones están en {platform}: el dominio está dado de alta en Microsoft, pero quizá solo para otros servicios (Teams, Power BI, Azure…).",
     identity_brand: "Nombre de la organización en Microsoft: {brand}",
     identity_dns_hint_label: "Proveedor de identidad publicado en su DNS",
     identity_dns_source_directfed: "federación directa de Microsoft Entra con otras organizaciones (TXT DirectFedAuthUrl)",
