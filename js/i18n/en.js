@@ -500,6 +500,7 @@ export default {
     
     add_to_db: "➕ Add to DB",
     add_to_db_tooltip: "Add to Knowledge Base",
+    mx_classify_btn: "+ Classify",
     
     // Modal Add to KB
     modal_kb_title: "Add to Knowledge Base",

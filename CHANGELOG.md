@@ -3,6 +3,27 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/)
 y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [5.6.0] - 2026-12-14
+
+### Añadido
+
+- **Base de conocimiento ampliada (`KB 3.5.0`):**
+  - **SEG e ICES europeos (`KB.mx` / `KB.spf`):** añadidos **Iberlayer** (*Email Guardian* / *DMARC Protector*), **Heimdal Email Security**, **Retarus Email Security**, **Vade**, **Mailinblack**, **Altospam** (`altospam.com` / `oktey.com`), **SEPPmail**, **Cloudflare Email Security (Area 1)** en MX (`mxrecord.mx` / `mxrecord.io`), **Trustifi** (`_spf.trustifi.com`) y `hornetdmarc.com` de Hornetsecurity.
+  - **Proveedores españoles y servicios DMARC/SPF:** añadidos **Arsys** (`servidoresdns.net`), **Dinahosting**, **Acens**, **cdmon**, **Nominalia** y **PowerDMARC** (`powerspf.com` / `dmarc-dns.com`), además de `hornetdmarc.com`, `iberlayer.com` y `dmarc-reports.cloudflare.net` en `KB.dmarc_reporters`.
+- **Botón rápido de clasificación en el panel MX:** los registros MX externos no identificados muestran ahora un botón compacto **`+ Clasificar`** (`ES/EN/DE`) en la propia fila para abrir el modal de base de conocimiento personalizada con el dominio ya rellenado.
+- **Agrupación compacta por ASN en el panel MX:** cuando un MX resuelve a varias IPs bajo el mismo ASN, se agrupan visualmente para mostrar el ASN una sola vez en lugar de repetirlo en cada chip.
+
+### Cambiado
+
+- **Reparto equilibrado del perfilado IP→ASN entre los MX:** el cupo de 6 IPs prioriza ahora la primera IP de cada MX antes de completar las IPs adicionales del primero, evitando que los MX secundarios se queden sin información de ASN.
+- **Nombres de fabricante unificados entre señales:** normalizados `Avanan (Check Point Harmony Email)`, `Darktrace`, `Tessian (Proofpoint)` y `Trellix (McAfee)` entre `KB.mx`, `KB.spf`, `KB.txt_verification` y `KB.dkim_security_selectors` para que todas sus señales se fusionen en una sola tarjeta.
+
+### Corregido
+
+- **Coincidencia por límites de etiqueta en `identifyMX`:** los prefijos de appliance (`esa`, `smg`, `gwia`, `ironport`) exigen ahora dígito, guion o fin de etiqueta (`esade.empresa.es` o `smglobal.empresa.com` ya no dan falso positivo con Cisco/Symantec), y los dominios MX comprueban límites de etiqueta DNS en vez de subcadenas arbitrarias (`mygoogle.com` o `google.com.evil.net` ya no casan con Google Workspace).
+- **MX compartidos de SEG en dominios parecidos (`SHARED_MX`):** coincidir en MX compartidos por todos los clientes de **Iberlayer**, **Hornetsecurity**, **Vade Cloud**, **SpamExperts**, **Symantec MessageLabs**, **Sophos**, **Heimdal**, **Cloudflare Area 1** o **Trend Micro** compartido (`in.tmes.trendmicro.*`) ya no clasifica un dominio parecido ajeno como propio (`own`).
+- **Prioridad inmediata de entradas MX personalizadas:** al guardar una regla MX desde el modal se antepone en `KB.mx` (`unshift`) al instante, igual que al recargar desde `localStorage`.
+
 ## [5.5.0] - 2026-12-06
 
 ### Añadido

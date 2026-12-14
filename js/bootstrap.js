@@ -588,7 +588,8 @@ export function init() {
         const newEntry = list === 'mx'
             ? { pattern, name, type: category }        // KB.mx usa `type` (provider/seg/ices)
             : { pattern, name, category, cat_label };  // KB.spf usa `category` + etiqueta
-        KB[list].push(newEntry);
+        if (list === 'mx') KB.mx.unshift(newEntry);
+        else KB.spf.push(newEntry);
 
         const storageKey = `custom_kb_${list}`;
         let customKB = [];

@@ -262,7 +262,11 @@ Every push/PR runs in CI through GitHub Actions:
 
 > Details of recent versions now live in **[CHANGELOG.md](CHANGELOG.md)** (Keep a Changelog format, written in Spanish). The long history is kept below for compatibility.
 
-### v5.5.0 — Sharper verdicts: lookalike ownership, SPF hygiene, SRV conflicts & enforcement readiness (current)
+### v5.6.0 — Expanded European SEG/provider KB, sharper MX matching & MX panel UX (current)
+
+See **[CHANGELOG.md](CHANGELOG.md)**. In short: `KB 3.5.0` adds Iberlayer, Heimdal, Retarus, Vade, Mailinblack, Altospam, SEPPmail, Cloudflare Area 1 MX, Trustifi, PowerDMARC and Spanish hosting providers; vendor names are unified across MX/SPF/TXT/DKIM; `identifyMX` enforces DNS label boundaries; `SHARED_MX` covers shared SEG MXs in lookalike ownership; and the MX panel gains a `+ Classify` quick button, compact ASN grouping and balanced IP→ASN profiling across MX hosts.
+
+### v5.5.0 — Sharper verdicts: lookalike ownership, SPF hygiene, SRV conflicts & enforcement readiness
 
 See **[CHANGELOG.md](CHANGELOG.md)**. In short: defensive lookalikes are also linked via shared
 corporate DMARC reporting destinations and identical TXT verification tokens; Microsoft Entra

@@ -698,4 +698,43 @@ describe('v5.3: DKIM/DANE, árbol SPF void/macro/coste, MX IP/ASN, subdominios t
         expect(body.querySelector('[data-audit-domain="shop.acme.com"]')).not.toBeNull();
         expect(document.getElementById('mailsub-badge').textContent).toContain('1 takeover');
     });
+
+    it('el panel MX ofrece clasificar un MX externo desconocido y agrupa IPs que comparten ASN', () => {
+        document.getElementById('kb-category').insertAdjacentHTML('beforeend', '<option value="seg">SEG</option>');
+        const result = analyze(
+            [{ priority: 10, host: 'mx1.desconocido.net' }],
+            'v=spf1 -all',
+            'v=DMARC1; p=reject; rua=mailto:a@acme.es',
+            { domain: 'acme.es' }
+        );
+        result.spfLookups = 0;
+        result.mxDetails = {
+            'mx1.desconocido.net': {
+                ips: ['130.117.89.21', '130.117.89.5', '130.117.89.6'],
+                cname: null,
+                unresolved: false,
+                hasPrivateIp: false
+            }
+        };
+        result.ipIntel = {
+            '130.117.89.21': { ip: '130.117.89.21', asn: '174', asName: 'COGENT-174', country: 'US' },
+            '130.117.89.5': { ip: '130.117.89.5', asn: '174', asName: 'COGENT-174', country: 'US' }
+        };
+        result.scoreCard = calculateScoreAndFindings(result);
+        renderResults('acme.es', result);
+
+        const mxBody = document.getElementById('mx-body');
+        const btn = mxBody.querySelector('button.mx-kb-btn[data-kb-domain="desconocido.net"][data-kb-list="mx"]');
+        expect(btn).toBeTruthy();
+        btn.click();
+        expect(document.getElementById('add-kb-modal').classList.contains('hidden')).toBe(false);
+        expect(document.getElementById('add-kb-modal').dataset.kbList).toBe('mx');
+        expect(document.getElementById('kb-domain').value).toBe('desconocido.net');
+
+        expect(mxBody.querySelectorAll('.mx-asn-group')).toHaveLength(1);
+        expect(mxBody.querySelector('.mx-asn-chip').textContent).toBe('AS174 COGENT-174 (US)');
+        // El nombre del ASN aparece una sola vez para las dos IPs agrupadas.
+        expect(mxBody.textContent.match(/AS174 COGENT-174/g)).toHaveLength(1);
+        expect(mxBody.textContent).toContain('130.117.89.6');
+    });
 });
