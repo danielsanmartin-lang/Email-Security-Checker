@@ -500,6 +500,7 @@ export default {
 
     add_to_db: "➕ Zur DB hinzufügen",
     add_to_db_tooltip: "Zur Wissensdatenbank hinzufügen",
+    mx_classify_btn: "+ Zuordnen",
 
     // Modal: Zur Wissensdatenbank hinzufügen
     modal_kb_title: "Zur Wissensdatenbank hinzufügen",

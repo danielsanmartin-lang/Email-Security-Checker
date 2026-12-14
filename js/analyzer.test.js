@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { analyze, extractRootDomain, calculateScoreAndFindings, collectSpfDomains, collectSpfTreeIssues, collectSpfDuplicateIncludes, detectAutodiscoverSrvConflict, identifySPFService, detectSecurityLayers, classifyInboundFilter, identifyTXTVerifications, identifyMX, isSameBrand, letterGrade, GRADE_BANDS, NO_ENFORCEMENT_CAP, UNVERIFIED_CAP } from './analyzer.js';
+import { analyze, extractRootDomain, calculateScoreAndFindings, collectSpfDomains, collectSpfTreeIssues, collectSpfDuplicateIncludes, detectAutodiscoverSrvConflict, identifySPFService, identifyDMARCReporter, detectSecurityLayers, classifyInboundFilter, identifyTXTVerifications, identifyMX, isSameBrand, letterGrade, GRADE_BANDS, NO_ENFORCEMENT_CAP, UNVERIFIED_CAP } from './analyzer.js';
 
 describe('collectSpfDomains', () => {
     it('aplana includes/redirects de todo el árbol SPF', () => {
@@ -146,6 +146,91 @@ describe('detectSecurityLayers (multi-señal ponderado)', () => {
         });
         expect(segList.some(s => s.name.toLowerCase().includes('cisco'))).toBe(false);
         expect(icesList.some(i => i.name.toLowerCase().includes('cisco'))).toBe(false);
+    });
+
+    it('detecta Iberlayer como SEG por MX y SPF, fusionando sus señales', () => {
+        expect(identifyMX('poster1i.iberlayer.com', 'empresa.es')).toEqual({
+            pattern: 'iberlayer.com',
+            name: 'Iberlayer',
+            type: 'seg'
+        });
+        expect(identifySPFService('include:iberlayer.com')).toMatchObject({
+            name: 'Iberlayer',
+            category: 'seg'
+        });
+        expect(identifySPFService('include:spf.iberlayer.com')).toMatchObject({
+            name: 'Iberlayer',
+            category: 'seg'
+        });
+
+        const mxRecords = [
+            { priority: 10, host: 'poster1i.iberlayer.com' },
+            { priority: 20, host: 'poster4i.iberlayer.com' }
+        ];
+        const { segList } = detectSecurityLayers({
+            domain: 'empresa.es',
+            mxRecords,
+            spfEntries: [{ type: 'include', value: 'iberlayer.com' }]
+        });
+        const iberlayer = segList.filter(s => s.name === 'Iberlayer');
+        expect(iberlayer).toHaveLength(1);
+        expect(iberlayer[0].level).toBe('alta');
+        expect(iberlayer[0].evidence.map(e => e.signal).sort()).toEqual(['mx', 'mx', 'spf']);
+
+        const inbound = classifyInboundFilter({ mxRecords, segList, domain: 'empresa.es' });
+        expect(inbound.state).toBe('reinforced');
+        expect(inbound.vendors).toEqual(['Iberlayer']);
+    });
+
+    it('detecta SEGs europeos, Cloudflare Area 1, hosters españoles y reporters DMARC', () => {
+        expect(identifyMX('eu-esec-01.heimdalsecurity.com', 'empresa.es')).toMatchObject({ name: 'Heimdal Email Security', type: 'seg' });
+        expect(identifyMX('mx-123.mail.eu.retarus.com', 'empresa.es')).toMatchObject({ name: 'Retarus Email Security', type: 'seg' });
+        expect(identifyMX('mx01.cloud.vadesecure.com', 'empresa.es')).toMatchObject({ name: 'Vade', type: 'seg' });
+        expect(identifyMX('mx.mailinblack.com', 'empresa.es')).toMatchObject({ name: 'Mailinblack', type: 'seg' });
+        expect(identifyMX('mx1.altospam.com', 'empresa.es')).toMatchObject({ name: 'Altospam', type: 'seg' });
+        expect(identifyMX('empresa.gate.seppmail.cloud', 'empresa.es')).toMatchObject({ name: 'SEPPmail', type: 'seg' });
+        expect(identifyMX('mailstream-eu1.mxrecord.io', 'empresa.es')).toMatchObject({ name: 'Cloudflare Email Security (Area 1)', type: 'ices' });
+        expect(identifyMX('mailstream-central.mxrecord.mx', 'empresa.es')).toMatchObject({ name: 'Cloudflare Email Security (Area 1)', type: 'ices' });
+        expect(identifyMX('llsk488-a90.servidoresdns.net', 'empresa.es')).toMatchObject({ name: 'Arsys', type: 'provider' });
+
+        expect(identifySPFService('redirect=empresa.es.spf.hornetdmarc.com')).toMatchObject({ name: 'Hornetsecurity', category: 'seg' });
+        expect(identifySPFService('include:spf-esec.heimdalsecurity.com')).toMatchObject({ name: 'Heimdal Email Security', category: 'seg' });
+        expect(identifySPFService('include:_spf.retarus.com')).toMatchObject({ name: 'Retarus Email Security', category: 'seg' });
+        expect(identifySPFService('include:_spf.oktey.com')).toMatchObject({ name: 'Altospam', category: 'seg' });
+        expect(identifySPFService('include:_spf.trustifi.com')).toMatchObject({ name: 'Trustifi', category: 'ices' });
+        expect(identifySPFService('include:17dt1nwghy.powerspf.com')).toMatchObject({ name: 'PowerDMARC', category: 'other' });
+
+        expect(identifyDMARCReporter('mailto:a@reports.hornetdmarc.com')).toBe('Hornetsecurity');
+        expect(identifyDMARCReporter('mailto:2maqlkm79v@rua.portal.dmarc-dns.com')).toBe('PowerDMARC');
+        expect(identifyDMARCReporter('mailto:abc@dmarc-reports.cloudflare.net')).toBe('Cloudflare');
+    });
+
+    it('unifica nombres entre MX/SPF/TXT/DKIM para Avanan, Darktrace y Tessian', () => {
+        const avanan = detectSecurityLayers({
+            domain: 'acme.com',
+            spfEntries: [{ type: 'include', value: 'avanan.net' }],
+            txtVerifications: identifyTXTVerifications(['checkpoint-domain-verification=abc']),
+            dkimSelectors: ['checkpoint']
+        });
+        expect(avanan.icesList.filter(i => i.name.includes('Check Point'))).toHaveLength(1);
+        expect(avanan.icesList[0].name).toBe('Avanan (Check Point Harmony Email)');
+        expect(avanan.icesList[0].evidence.map(e => e.signal).sort()).toEqual(['dkim', 'spf', 'txt']);
+
+        const darktrace = detectSecurityLayers({
+            domain: 'acme.com',
+            spfEntries: [{ type: 'include', value: 'darktrace.com' }],
+            txtVerifications: identifyTXTVerifications(['darktrace-domain-verification=abc'])
+        });
+        expect(darktrace.icesList.filter(i => i.name.includes('Darktrace'))).toHaveLength(1);
+        expect(darktrace.icesList[0].name).toBe('Darktrace');
+
+        const tessian = detectSecurityLayers({
+            domain: 'acme.com',
+            spfEntries: [{ type: 'include', value: 'tessian.com' }],
+            txtVerifications: identifyTXTVerifications(['tessian-verification=abc'])
+        });
+        expect(tessian.icesList.filter(i => i.name.includes('Tessian'))).toHaveLength(1);
+        expect(tessian.icesList[0].name).toBe('Tessian (Proofpoint)');
     });
 });
 
@@ -1145,6 +1230,24 @@ describe('identifyMX: sufijos y MX propios sin heurística', () => {
     it('un dominio organizativo más corto que el registrable no se da por bueno', () => {
         // Si un TLD publicara DMARC sin psd=y, el Tree Walk lo daría como organizativo.
         expect(identifyMX('mx.otra.com', 'acme.com', 'com').type).not.toBe('self');
+    });
+
+    it('los prefijos de appliance (esa, smg) exigen dígito, guion o fin de etiqueta', () => {
+        expect(identifyMX('esa01.empresa.es', 'empresa.es').name).toContain('Cisco');
+        expect(identifyMX('esa-gw.empresa.es', 'empresa.es').name).toContain('Cisco');
+        expect(identifyMX('esade.empresa.es', 'empresa.es').type).toBe('self');
+        expect(identifyMX('esales.empresa.es', 'empresa.es').type).toBe('self');
+        expect(identifyMX('smg1.empresa.es', 'empresa.es').name).toContain('Symantec');
+        expect(identifyMX('smglobal.empresa.es', 'empresa.es').type).toBe('self');
+    });
+
+    it('los dominios MX respetan límites de etiqueta (no casan por subcadena parcial)', () => {
+        expect(identifyMX('mx.mygoogle.com', 'mygoogle.com').type).toBe('self');
+        expect(identifyMX('google.com.evil.net', 'evil.net').type).toBe('self');
+        expect(identifyMX('mx.notiberlayer.com', 'acme.es').type).toBe('unknown');
+        expect(identifyMX('mx01.antispameurope.com', 'acme.es').name).toBe('Hornetsecurity');
+        expect(identifyMX('mx01.notantispameurope.com', 'acme.es').type).toBe('unknown');
+        expect(identifyMX('iberdrola.in.tmes.trendmicro.eu', 'iberdrola.es').name).toBe('Trend Micro Email Security');
     });
 });
 

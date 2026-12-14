@@ -3,8 +3,8 @@
 // (aparece en los informes) y detectar firmas obsoletas sin leer el diff.
 // Súbelos al añadir o corregir firmas. El test de esquema (knowledge.test.js)
 // valida la forma de cada entrada y la ausencia de duplicados.
-export const KB_VERSION = '3.4.0';
-export const KB_UPDATED_AT = '2026-12-06';
+export const KB_VERSION = '3.5.0';
+export const KB_UPDATED_AT = '2026-12-14';
 
 export const KB = {
     version: KB_VERSION,
@@ -59,12 +59,21 @@ export const KB = {
         { pattern: 'cellopoint.com', name: 'Cellopoint', type: 'seg' },
         { pattern: 'spamhero.com', name: 'SpamHero', type: 'seg' },
         { pattern: 'cleandns.com', name: 'Cleandns (N-able)', type: 'seg' },
+        { pattern: 'iberlayer.com', name: 'Iberlayer', type: 'seg' }, // Iberlayer Email Guardian (poster1i..4i.iberlayer.com)
+        { pattern: 'heimdalsecurity.com', name: 'Heimdal Email Security', type: 'seg' },
+        { pattern: 'retarus.com', name: 'Retarus Email Security', type: 'seg' },
+        { pattern: 'vadesecure.com', name: 'Vade', type: 'seg' },
+        { pattern: 'mailinblack.com', name: 'Mailinblack', type: 'seg' },
+        { pattern: 'altospam.com', name: 'Altospam', type: 'seg' },
+        { pattern: 'seppmail.cloud', name: 'SEPPmail', type: 'seg' },
         // ICES inline MX patterns
         { pattern: 'perception-point.io', name: 'Perception Point', type: 'ices' },
         { pattern: 'xorlab.com', name: 'xorlab', type: 'ices' },
         { pattern: 'mailprotection.checkpoint.com', name: 'Avanan (Check Point Harmony Email)', type: 'ices' },
         { pattern: 'material.security', name: 'Material Security', type: 'ices' },
         { pattern: 'defend.egress.com', name: 'Egress Defend', type: 'ices' },
+        { pattern: 'mxrecord.mx', name: 'Cloudflare Email Security (Area 1)', type: 'ices' },
+        { pattern: 'mxrecord.io', name: 'Cloudflare Email Security (Area 1)', type: 'ices' },
         // Providers
         { pattern: 'zoho.com', name: 'Zoho Mail', type: 'provider' },
         { pattern: 'yahoodns.net', name: 'Yahoo Mail', type: 'provider' },
@@ -81,6 +90,11 @@ export const KB = {
         { pattern: 'fastmail.fm', name: 'FastMail', type: 'provider' },
         { pattern: 'mailbox.org', name: 'Mailbox.org', type: 'provider' },
         { pattern: 'mail.office365.us', name: 'Microsoft 365 GCC High', type: 'provider' },
+        { pattern: 'servidoresdns.net', name: 'Arsys', type: 'provider' },
+        { pattern: 'dinahosting.com', name: 'Dinahosting', type: 'provider' },
+        { pattern: 'acens.net', name: 'Acens', type: 'provider' },
+        { pattern: 'cdmon.com', name: 'cdmon', type: 'provider' },
+        { pattern: 'nominalia.com', name: 'Nominalia', type: 'provider' },
     ],
     spf: [
         { pattern: 'spf.protection.outlook.com', name: 'Microsoft 365', category: 'email', cat_label: 'Proveedor Email' },
@@ -128,7 +142,7 @@ export const KB = {
         { pattern: 'trendmicro.com', name: 'Trend Micro Email Security', category: 'seg', cat_label: 'SEG' },
         { pattern: 'cisco.com', name: 'Cisco Email Security (IronPort)', category: 'seg', cat_label: 'SEG' },
         { pattern: 'iphmx.com', name: 'Cisco Email Security (IronPort)', category: 'seg', cat_label: 'SEG' },
-        { pattern: 'mcafee.com', name: 'McAfee / Trellix', category: 'seg', cat_label: 'SEG' },
+        { pattern: 'mcafee.com', name: 'Trellix (McAfee)', category: 'seg', cat_label: 'SEG' },
         { pattern: 'trellix.com', name: 'Trellix (McAfee)', category: 'seg', cat_label: 'SEG' },
         { pattern: 'spf.proofpoint.com', name: 'Proofpoint', category: 'seg', cat_label: 'SEG' },
         { pattern: 'spf.pphosted.com', name: 'Proofpoint', category: 'seg', cat_label: 'SEG' },
@@ -145,11 +159,19 @@ export const KB = {
         { pattern: 'mailroute.net', name: 'MailRoute', category: 'seg', cat_label: 'SEG' },
         { pattern: 'libraesva.com', name: 'Libraesva', category: 'seg', cat_label: 'SEG' },
         { pattern: 'vipre.com', name: 'VIPRE Email Security', category: 'seg', cat_label: 'SEG' },
+        { pattern: 'iberlayer.com', name: 'Iberlayer', category: 'seg', cat_label: 'SEG' },
+        { pattern: 'hornetdmarc.com', name: 'Hornetsecurity', category: 'seg', cat_label: 'SEG' },
+        { pattern: 'heimdalsecurity.com', name: 'Heimdal Email Security', category: 'seg', cat_label: 'SEG' },
+        { pattern: 'retarus.com', name: 'Retarus Email Security', category: 'seg', cat_label: 'SEG' },
+        { pattern: 'vadesecure.com', name: 'Vade', category: 'seg', cat_label: 'SEG' },
+        { pattern: 'mailinblack.com', name: 'Mailinblack', category: 'seg', cat_label: 'SEG' },
+        { pattern: 'oktey.com', name: 'Altospam', category: 'seg', cat_label: 'SEG' },
+        { pattern: 'seppmail.cloud', name: 'SEPPmail', category: 'seg', cat_label: 'SEG' },
         { pattern: 'avanan.net', name: 'Avanan (Check Point Harmony Email)', category: 'ices', cat_label: 'ICES' },
         { pattern: 'abnormalsecurity.com', name: 'Abnormal Security', category: 'ices', cat_label: 'ICES' },
         { pattern: 'ironscales.com', name: 'Ironscales', category: 'ices', cat_label: 'ICES' },
         { pattern: 'darktrace.com', name: 'Darktrace', category: 'ices', cat_label: 'ICES' },
-        { pattern: 'tessian.com', name: 'Tessian', category: 'ices', cat_label: 'ICES' },
+        { pattern: 'tessian.com', name: 'Tessian (Proofpoint)', category: 'ices', cat_label: 'ICES' },
         // New ICES providers
         { pattern: 'perception-point.io', name: 'Perception Point', category: 'ices', cat_label: 'ICES' },
         { pattern: 'material.security', name: 'Material Security', category: 'ices', cat_label: 'ICES' },
@@ -165,6 +187,7 @@ export const KB = {
         { pattern: 'graphus.ai', name: 'Graphus (Kaseya)', category: 'ices', cat_label: 'ICES' },
         { pattern: 'armorblox.com', name: 'Armorblox (Cisco)', category: 'ices', cat_label: 'ICES' },
         { pattern: 'spf.us1.defend.egress.com', name: 'Egress Defend', category: 'ices', cat_label: 'ICES' },
+        { pattern: 'trustifi.com', name: 'Trustifi', category: 'ices', cat_label: 'ICES' },
         // Existing non-ICES
         { pattern: 'knowbe4.com', name: 'KnowBe4', category: 'other', cat_label: 'Concienciación' },
         { pattern: '_spf.hoxhunt.com', name: 'Hoxhunt', category: 'other', cat_label: 'Concienciación' },
@@ -183,6 +206,10 @@ export const KB = {
         { pattern: 'servicenow.com', name: 'ServiceNow', category: 'other', cat_label: 'ITSM' },
         { pattern: 'fideltour.com', name: 'Fideltour', category: 'other', cat_label: 'Turismo/CRM' },
         { pattern: 'managed-otrs.com', name: 'OTRS', category: 'support', cat_label: 'Soporte/ITSM' },
+        { pattern: 'powerspf.com', name: 'PowerDMARC', category: 'other', cat_label: 'DMARC/SPF' },
+        { pattern: 'dinahosting.com', name: 'Dinahosting', category: 'email', cat_label: 'Proveedor Email' },
+        { pattern: 'cdmon.com', name: 'cdmon', category: 'email', cat_label: 'Proveedor Email' },
+        { pattern: 'nominalia.com', name: 'Nominalia', category: 'email', cat_label: 'Proveedor Email' },
     ],
     // Tokens TXT de verificación de dominio.
     //
@@ -256,11 +283,11 @@ export const KB = {
         { pattern: 'material-domain-verification', name: 'Material Security', category: 'ices' },
         { pattern: 'sublime-domain-verification', name: 'Sublime Security', category: 'ices' },
         { pattern: 'avanan-domain-verification', name: 'Avanan (Check Point Harmony Email)', category: 'ices' },
-        { pattern: 'checkpoint-domain-verification', name: 'Check Point Harmony Email', category: 'ices' },
+        { pattern: 'checkpoint-domain-verification', name: 'Avanan (Check Point Harmony Email)', category: 'ices' },
         { pattern: 'tessian-verification', name: 'Tessian (Proofpoint)', category: 'ices' },
         { pattern: 'egress-domain-verification', name: 'Egress Defend', category: 'ices' },
         { pattern: 'vade-domain-verification', name: 'Vade', category: 'ices' },
-        { pattern: 'darktrace-domain-verification', name: 'Darktrace / Email', category: 'ices' },
+        { pattern: 'darktrace-domain-verification', name: 'Darktrace', category: 'ices' },
         { pattern: 'cyren-domain-verification', name: 'Cyren (Data443)', category: 'ices' },
     ],
     // Proveedores de identidad (IdP), reconocidos por la URL a la que se delega el inicio
@@ -339,7 +366,7 @@ export const KB = {
         { selector: 'ironport', name: 'Cisco Email Security (IronPort)', category: 'seg' },
         { selector: 'hornetsecurity', name: 'Hornetsecurity', category: 'seg' },
         { selector: 'avanan', name: 'Avanan (Check Point Harmony Email)', category: 'ices' },
-        { selector: 'checkpoint', name: 'Check Point Harmony Email', category: 'ices' },
+        { selector: 'checkpoint', name: 'Avanan (Check Point Harmony Email)', category: 'ices' },
         { selector: 'abnormal', name: 'Abnormal Security', category: 'ices' },
         { selector: 'sublime', name: 'Sublime Security', category: 'ices' },
         { selector: 'material', name: 'Material Security', category: 'ices' },
@@ -378,6 +405,10 @@ export const KB = {
         { pattern: 'mimecast.com', name: 'Mimecast' },
         { pattern: 'powerdmarc.com', name: 'PowerDMARC' },
         { pattern: 'uriports.com', name: 'URIports' },
+        { pattern: 'iberlayer.com', name: 'Iberlayer' },
+        { pattern: 'hornetdmarc.com', name: 'Hornetsecurity' },
+        { pattern: 'dmarc-dns.com', name: 'PowerDMARC' },
+        { pattern: 'dmarc-reports.cloudflare.net', name: 'Cloudflare' },
     ],
     // ---------------------------------------------------------------------
     // Hospedaje del correo: ¿los buzones están en la nube o en un servidor propio?

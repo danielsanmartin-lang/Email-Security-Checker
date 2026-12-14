@@ -367,6 +367,23 @@ body {
     padding: 2px 8px; border-radius: 6px;
     background: rgba(148,163,184,0.1); color: var(--text-secondary);
 }
+.mx-asn-group {
+    display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px;
+    padding: 3px 6px; border-radius: 6px;
+    background: rgba(148,163,184,0.06); border: 1px solid rgba(148,163,184,0.12);
+}
+.mx-asn-chip {
+    font-family: var(--font-mono); font-size: 0.7rem;
+    padding: 2px 6px; border-radius: 4px;
+    color: var(--text-muted);
+}
+.mx-kb-btn {
+    padding: 2px 8px; border-radius: 100px; font-size: 0.68rem; font-weight: 600;
+    border: 1px solid var(--border); background: transparent;
+    color: var(--text-secondary); cursor: pointer; white-space: nowrap;
+    transition: color 0.15s, border-color 0.15s;
+}
+.mx-kb-btn:hover { color: var(--text-primary); border-color: var(--accent-violet); }
 .mx-anomaly-tag { font-size: 0.7rem; }
 .mx-record:hover { border-color: var(--border-hover); }
 .mx-record:last-child { margin-bottom: 0; }

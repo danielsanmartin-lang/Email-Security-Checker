@@ -151,8 +151,12 @@ export async function performAnalysis(domain, dkimSelector = null, { onStep = ()
                 hasPrivateIp: !!r.hasPrivateIp
             };
         }
-        // Se perfilan como mucho 6 IPs para acotar el gasto cubriendo autodiscover y los MX.
-        const ipsToProfile = [...new Set([...autodiscover.ips, ...Object.values(mxIps).flat()])].slice(0, 6);
+        // Se perfilan como mucho 6 IPs priorizando la primera IP de cada MX para no
+        // dejar sin ASN a los MX secundarios cuando el primero publica varias IPs.
+        const mxIpLists = Object.values(mxIps);
+        const primaryMxIps = mxIpLists.map(list => list[0]).filter(Boolean);
+        const extraMxIps = mxIpLists.flatMap(list => list.slice(1));
+        const ipsToProfile = [...new Set([...autodiscover.ips, ...primaryMxIps, ...extraMxIps])].slice(0, 6);
         const intelList = await Promise.all(ipsToProfile.map(ip => getIpIntel(ip, opts).catch(() => null)));
         const ipIntel = {};
         for (const intel of intelList) if (intel) ipIntel[intel.ip] = intel;

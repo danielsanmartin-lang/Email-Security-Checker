@@ -76,6 +76,16 @@ describe('classifyLookalike', () => {
         expect(classifyLookalike({ mx: ['aspmx.l.google.com', 'alt1.aspmx.l.google.com'], ns: ['ns1.evil.example'] }, google)).toBe('mx');
         expect(classifyLookalike({ mx: ['smtp.google.com'], ns: [] }, { domain: 'acme.es', mx: ['smtp.google.com'] })).toBe('mx');
         expect(classifyLookalike({ mx: ['eu-smtp-inbound-1.mimecast.com'], ns: [] }, { domain: 'acme.es', mx: ['eu-smtp-inbound-1.mimecast.com'] })).toBe('mx');
+        expect(classifyLookalike({ mx: ['poster1i.iberlayer.com'], ns: [] }, { domain: 'acme.es', mx: ['poster1i.iberlayer.com'] })).toBe('mx');
+        expect(classifyLookalike({ mx: ['mx01.hornetsecurity.com'], ns: [] }, { domain: 'acme.es', mx: ['mx01.hornetsecurity.com'] })).toBe('mx');
+        expect(classifyLookalike({ mx: ['mx.spamexperts.com'], ns: [] }, { domain: 'acme.es', mx: ['mx.spamexperts.com'] })).toBe('mx');
+        expect(classifyLookalike({ mx: ['cluster4.eu.messagelabs.com'], ns: [] }, { domain: 'acme.es', mx: ['cluster4.eu.messagelabs.com'] })).toBe('mx');
+        expect(classifyLookalike({ mx: ['mx-01-eu-central-1.prod.hydra.sophos.com'], ns: [] }, { domain: 'acme.es', mx: ['mx-01-eu-central-1.prod.hydra.sophos.com'] })).toBe('mx');
+        expect(classifyLookalike({ mx: ['eu-esec-01.heimdalsecurity.com'], ns: [] }, { domain: 'acme.es', mx: ['eu-esec-01.heimdalsecurity.com'] })).toBe('mx');
+        expect(classifyLookalike({ mx: ['mailstream-eu1.mxrecord.io'], ns: [] }, { domain: 'acme.es', mx: ['mailstream-eu1.mxrecord.io'] })).toBe('mx');
+        expect(classifyLookalike({ mx: ['in.tmes.trendmicro.eu'], ns: [] }, { domain: 'acme.es', mx: ['in.tmes.trendmicro.eu'] })).toBe('mx');
+        // El subdominio de TMES por cliente sí identifica al dueño.
+        expect(classifyLookalike({ mx: ['acme-es.in.tmes.trendmicro.eu'], ns: [] }, { domain: 'acme.es', mx: ['acme-es.in.tmes.trendmicro.eu'] })).toBe('own');
         // Uno de este cliente junto a los compartidos sí cuenta.
         expect(classifyLookalike({ mx: ['aspmx.l.google.com', 'mail.acme.es'], ns: [] }, google)).toBe('own');
     });

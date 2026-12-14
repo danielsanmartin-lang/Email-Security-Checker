@@ -6,11 +6,35 @@ import { translations } from '../i18n.js';
 import { getLanguage } from '../lang.js';
 import { displayInboundFilter, inboundFilterSource, displayMailHosting, mailHostingDetail, mailHostingPlatform, mailHostingEvidence, mailHostingNotes, entraTenantText, mxNetworkView, identityView } from '../viewmodel.js';
 
+function renderMxIps(ips) {
+    if (!ips.length) return raw('');
+    const formatAsn = (ipInfo) => [ipInfo.asn ? `AS${ipInfo.asn}` : null, ipInfo.asName, ipInfo.country ? `(${ipInfo.country})` : null].filter(Boolean).join(' ');
+    if (ips.length === 1) {
+        const asnLabel = formatAsn(ips[0]);
+        return html`<span class="mx-ip-chip">${ips[0].ip}${asnLabel ? ` · ${asnLabel}` : ''}</span>`;
+    }
+    const groups = new Map();
+    const unprofiled = [];
+    for (const ipInfo of ips) {
+        const asnLabel = formatAsn(ipInfo);
+        if (!asnLabel) {
+            unprofiled.push(ipInfo.ip);
+            continue;
+        }
+        if (!groups.has(asnLabel)) groups.set(asnLabel, []);
+        groups.get(asnLabel).push(ipInfo.ip);
+    }
+    return html`${[...groups.entries()].map(([asnLabel, groupIps]) => groupIps.length === 1
+        ? html`<span class="mx-ip-chip">${groupIps[0]} · ${asnLabel}</span>`
+        : html`<span class="mx-asn-group">${groupIps.map(ip => html`<span class="mx-ip-chip">${ip}</span>`)}<span class="mx-asn-chip">${asnLabel}</span></span>`
+    )}${unprofiled.map(ip => html`<span class="mx-ip-chip">${ip}</span>`)}`;
+}
+
 export function renderMxPanel(domain, result) {
     const lang = getLanguage();
     const t = translations[lang];
     const mxBody = document.getElementById('mx-body');
-    const orgDomain = result.dmarcOrgDomain || domain;
+    const orgDomain = result.dmarcOrgDomain || null;
     const recordWord = result.mxRecords.length === 1 ? t.singular_record : t.plural_records;
     document.getElementById('mx-count').textContent = `${result.mxRecords.length} ${recordWord}`;
     
@@ -18,17 +42,16 @@ export function renderMxPanel(domain, result) {
         mxBody.innerHTML = html`<p class="no-data">${t.no_mx_records}</p>`;
     } else {
         mxBody.innerHTML = html`${result.mxRecords.map(mx => {
-            const id = identifyMX(mx.host, orgDomain);
+            const id = identifyMX(mx.host, domain, orgDomain);
             const tagClass = id.type === 'provider' ? 'tag--provider' : id.type === 'seg' ? 'tag--seg' : id.type === 'ices' ? 'tag--ices' : 'tag--unknown';
+            const classifyBtn = id.type === 'unknown' && id.external
+                ? html`<button type="button" class="mx-kb-btn" data-kb-domain="${id.name}" data-kb-list="mx" title="${t.add_to_db_tooltip}" aria-label="${t.add_to_db_tooltip}: ${id.name}">${t.mx_classify_btn}</button>`
+                : raw('');
             const net = mxNetworkView(mx.host, result);
             const hasMeta = net.ips.length > 0 || net.cname || net.unresolved || net.hasPrivateIp;
             const metaHtml = hasMeta
                 ? html`<div class="mx-record__meta">
-                    ${net.ips.map(ipInfo => {
-                        const asnParts = [ipInfo.asn ? `AS${ipInfo.asn}` : null, ipInfo.asName, ipInfo.country ? `(${ipInfo.country})` : null].filter(Boolean);
-                        const suffix = asnParts.length ? ` · ${asnParts.join(' ')}` : '';
-                        return html`<span class="mx-ip-chip">${ipInfo.ip}${suffix}</span>`;
-                    })}
+                    ${renderMxIps(net.ips)}
                     ${net.cname ? html`<span class="tag tag--warning mx-anomaly-tag" title="${t.mx_cname_hint}">CNAME → ${net.cname}</span>` : raw('')}
                     ${net.unresolved ? html`<span class="tag tag--danger mx-anomaly-tag">${t.mx_unresolved_badge}</span>` : raw('')}
                     ${net.hasPrivateIp ? html`<span class="tag tag--danger mx-anomaly-tag">${t.mx_private_ip_badge}</span>` : raw('')}
@@ -39,6 +62,7 @@ export function renderMxPanel(domain, result) {
                     <span class="mx-record__priority">${String(mx.priority)}</span>
                     <span class="mx-record__host">${mx.host}</span>
                     <span class="mx-record__tag ${raw(tagClass)}">${id.name}</span>
+                    ${classifyBtn}
                 </div>
                 ${metaHtml}
             </div>`;
@@ -167,9 +191,9 @@ export function renderSecurityLayersPanel(domain, result) {
     // identifique con nombre y categoría.
     const unidentified = [];
     const seenRoots = new Set();
-    const orgDomain = result.dmarcOrgDomain || domain;
+    const orgDomain = result.dmarcOrgDomain || null;
     for (const mx of result.mxRecords || []) {
-        const id = identifyMX(mx.host, orgDomain);
+        const id = identifyMX(mx.host, domain, orgDomain);
         if (id.type === 'unknown' && id.external && !seenRoots.has(id.name)) {
             seenRoots.add(id.name);
             unidentified.push(id);

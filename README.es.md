@@ -264,7 +264,11 @@ Cada push/PR ejecuta en CI mediante GitHub Actions:
 
 > El detalle de las versiones recientes vive ahora en **[CHANGELOG.md](CHANGELOG.md)** (formato Keep a Changelog). Abajo se conserva el historial largo por compatibilidad.
 
-### v5.5.0 — Veredictos más precisos: parecidos propios, higiene SPF, conflictos SRV y preparación para enforcement (Actual)
+### v5.6.0 — Base de conocimiento ampliada (SEG y proveedores europeos), coincidencia MX más precisa y mejoras en el panel MX (Actual)
+
+Ver **[CHANGELOG.md](CHANGELOG.md)**. En una línea: `KB 3.5.0` añade Iberlayer, Heimdal, Retarus, Vade, Mailinblack, Altospam, SEPPmail, Cloudflare Area 1 MX, Trustifi, PowerDMARC y proveedores de hosting españoles; se unifican nombres entre MX/SPF/TXT/DKIM; `identifyMX` respeta límites de etiqueta DNS; `SHARED_MX` excluye MX compartidos de SEG en dominios parecidos; y el panel MX incorpora botón rápido `+ Clasificar`, agrupación compacta por ASN y reparto equilibrado del perfilado IP→ASN.
+
+### v5.5.0 — Veredictos más precisos: parecidos propios, higiene SPF, conflictos SRV y preparación para enforcement
 
 Ver **[CHANGELOG.md](CHANGELOG.md)**. En una línea: los dominios parecidos propios se reconocen
 también por destino DMARC corporativo o token TXT idéntico; el tenant de Entra deja de inflar

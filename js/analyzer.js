@@ -21,19 +21,29 @@ function trustedOrgDomain(domain, orgDomain) {
 }
 
 export function identifyMX(host, domain, orgDomain = null) {
-    const h = host.toLowerCase();
+    const h = String(host || '').toLowerCase().replace(/\.$/, '');
     // First label of the MX hostname (e.g. "esa01" from "esa01.arquia.es")
     const firstLabel = h.split('.')[0];
+    const labels = h.split('.');
     for (const entry of KB.mx) {
+        const p = entry.pattern.toLowerCase();
         if (entry.matchType === 'hostname_prefix') {
-            // Match if the first hostname label starts with the pattern (e.g. "esa" matches "esa01", "esa1", "esa-gw")
-            if (firstLabel.startsWith(entry.pattern)) return entry;
+            // Exige fin de etiqueta, dígito o guion tras el prefijo para no confundir
+            // hostnames como "esade.empresa.es" o "smglobal.empresa.com" con "esa"/"smg".
+            if (firstLabel === p || (firstLabel.startsWith(p) && /^[\d-]/.test(firstLabel.slice(p.length)))) {
+                return entry;
+            }
         } else if (entry.matchType === 'suffix') {
             // Sufijo exacto: '.mx.microsoft' casa con 'acme-com.l-v1.mx.microsoft' pero no
             // con 'mx.microsoft.com'.
-            if (h.endsWith(entry.pattern)) return entry;
+            if (h.endsWith(p)) return entry;
+        } else if (p.endsWith('.')) {
+            // Patrones regionales abiertos como 'tmes.trendmicro.'
+            if (h.startsWith(p) || h.includes(`.${p}`)) return entry;
+        } else if (p.includes('.')) {
+            if (h === p || h.endsWith(`.${p}`)) return entry;
         } else {
-            if (h.includes(entry.pattern)) return entry;
+            if (labels.includes(p)) return entry;
         }
     }
     if (domain) {

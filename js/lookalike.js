@@ -183,6 +183,16 @@ const SHARED_MX = [
     /\.yahoodns\.net$/,
     /^mx\.yandex\.(net|ru)$/,
     /\.mimecast\.(com|co\.za)$/,
+    /\.iberlayer\.com$/, // Iberlayer (poster1i..4i compartidos entre clientes)
+    /^mx\d+\.hornetsecurity\.com$/, // Hornetsecurity
+    /^vade-mx-[a-z0-9-]+\.hornetsecurity\.com$/, // Hornetsecurity / Vade
+    /^mx\d+\.cloud\.vadesecure\.com$/, // Vade Cloud
+    /^(mx|fallbackmx|lastmx)\.spamexperts\.(com|eu|net)$/, // SpamExperts
+    /^cluster\d+[a-z]?\.(eu|us|apac)\.messagelabs\.com$/, // Symantec MessageLabs
+    /^mx-\d+-[a-z0-9-]+\.prod\.hydra\.sophos\.com$/, // Sophos Email
+    /^(eu|us|uk|au)-esec-\d+\.heimdalsecurity\.com$/, // Heimdal Email Security
+    /^mailstream-[a-z0-9-]+\.mxrecord\.(mx|io)$/, // Cloudflare Email Security (Area 1)
+    /^in\.tmes\.trendmicro\.(com|eu)$/, // Trend Micro Email Security (compartido; <cliente>.in.tmes.* sí es único)
     /^(mailstore\d*|smtp)\.secureserver\.net$/, // GoDaddy
     /^mx\d*\.mail\.ovh\.net$/,
     /^mx\d+\.(ionos|1and1)\.[a-z.]+$/,
