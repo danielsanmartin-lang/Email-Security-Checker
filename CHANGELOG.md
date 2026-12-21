@@ -3,6 +3,55 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/)
 y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [5.7.0] - 2026-12-21
+
+Menos dependencia de servicios frágiles, textos que no afirman más de lo que el DNS permite
+saber y una nota de privacidad. **La nota de los dominios no cambia de fórmula.**
+
+### Añadido
+
+- **Nota de privacidad y aviso** en el pie, en los tres idiomas: qué servicios reciben la IP
+  del visitante y el dominio, qué se guarda en el navegador y qué hace el Worker.
+- **Certificados a través del servicio propio** (`GET /ct` en `worker/realm.js`), con caché de
+  24 horas y Certspotter autenticado si se configura el secreto `CERTSPOTTER_KEY`. Si no
+  contesta, el navegador pregunta a crt.sh y Certspotter como hasta ahora.
+- **«Es nuestro / No es nuestro»** en cada dominio parecido. La marca se guarda solo en el
+  navegador y saca el dominio de los avisos y de los ataques posibles.
+- **Licencias SIL OFL** de Outfit y JetBrains Mono junto a las tipografías.
+
+### Cambiado
+
+- **Riesgo de los dominios parecidos.** Ser nuevo solo es riesgo alto si además puede enviar
+  correo; con más de 5 años de registro el riesgo baja un nivel. El aviso ya no dice que
+  tenga «el perfil de un dominio preparado para un ataque»: describe lo que se ve.
+- **«No se puede suplantar» pasa a «Es difícil suplantar»:** depende de que el servidor que
+  recibe respete el DMARC.
+- **«Usan {servicio}» pasa a «Podrían usar»:** un token TXT puede ser antiguo.
+- **Los textos de Ajustes y del pie** decían que no se almacenaba nada y que con un resolver
+  propio el dominio no salía; ahora cuentan lo que hace la app.
+- **El Worker limita las peticiones por IP** (40 por minuto) y rechaza las que no vienen de la app.
+- **Nombres, IPs y ASN ficticios** en los tests y en los ejemplos de la documentación.
+
+### Corregido
+
+- **Quad9 no funcionaba:** retiró su API JSON. Ahora se le pregunta con el formato binario
+  de RFC 8484 (`js/dnsWire.js`).
+- **Firmas de awareness caducadas:** fuera `phish.sophos.com`, `sophosmail.com`,
+  `yourmantra.com` y el include de `bpidtr.com`; Barracuda se reconoce por `phishline.com` y
+  su rango de envío.
+- **Los diálogos largos no se podían desplazar:** en Ajustes, el título, el botón de cerrar y
+  Guardar quedaban fuera de la pantalla en ventanas bajas.
+- **Móvil y tableta:** los dominios parecidos y los subdominios se muestran como tarjetas, con
+  el riesgo a la vista; ya no se cortan los MX, la reputación, la tabla SPF ni el botón de
+  cómo se calcula la nota.
+- **Panel de DNS avanzado:** una etiqueta de cierre de más sacaba varias tarjetas de la rejilla.
+- **Textos sin traducir** en inglés y alemán: las notas de awareness y las categorías TXT.
+
+### Eliminado
+
+- **La lista `b.barracudacentral.org`** de la comprobación de reputación: no está claro que
+  sus condiciones permitan consultarla sin registrarse.
+
 ## [5.6.0] - 2026-12-14
 
 ### Añadido
@@ -176,7 +225,7 @@ y [Versionado Semántico](https://semver.org/lang/es/).
 
   La columna "Riesgo" sustituye a "Estado", el panel y el informe ordenan por riesgo y
   la insignia cuenta los de riesgo alto ("1 de riesgo alto") o, si no hay, los de medio.
-  En zepo.app: zepo.online alto, ezpo.app medio, zep.app y zepo.io bajo. No puntúa.
+  No puntúa.
 - **Antigüedad de los dominios parecidos.** Los que reciben correo llevan su fecha de alta,
   que se pide por RDAP al registro de su TLD. Un parecido registrado hace menos de 90 días
   sale en rojo ("Nuevo: hace 34 días"): es la señal más clara de una campaña en
@@ -188,7 +237,7 @@ y [Versionado Semántico](https://semver.org/lang/es/).
 
 - **Un certificado de hace menos de 30 días ya no es alarma por sí solo.** Let's Encrypt
   renueva cada 60 días, así que en cualquier dominio con HTTPS salía "Reciente" la mitad
-  del tiempo: zepo.io y zep.app, registrados hace años, aparecían en rojo. Ahora es
+  del tiempo, aunque llevase años registrado. Ahora es
   "Reciente" (rojo) en un dominio nuevo, "Renovado" en uno antiguo y "Emitido", sin
   alarma y explicando por qué, cuando no se sabe la antigüedad. "Hace 0 días" pasa a
   "hoy".
@@ -200,7 +249,7 @@ y [Versionado Semántico](https://semver.org/lang/es/).
   void lookups.
 
 - **"Filtro de entrada (MX)" nombraba al proveedor deducido del SPF aunque el MX
-  apuntara a un gateway.** En salesforce.com, con el MX en Proofpoint y un
+  apuntara a un gateway.** En un dominio con el MX en Proofpoint y un
   `include:_spf.google.com`, el panel y el informe decían "Google Workspace · SPF
   include: _spf.google.com". El SPF dice quién envía, no quién recibe: si el MX entrega a
   un SEG o a un ICES en modo inline, ese es el filtro de entrada y la fuente es el MX. La
@@ -215,7 +264,7 @@ y [Versionado Semántico](https://semver.org/lang/es/).
   Las dos tablas ocupan ahora todo el ancho, los nombres se parten por los puntos y el
   panel de subdominios ya no se estira hasta la altura del de al lado cuando está vacío.
 - **Las variantes registradas sin MX se pliegan.** Suelen ser la mayoría (34 de 40 en
-  salesforce.com) y alargaban el panel hasta esconder las que reciben correo. Ahora van
+  un dominio medido) y alargaban el panel hasta esconder las que reciben correo. Ahora van
   en un desplegable, con su dominio y su técnica.
 
 ## [5.2.1] - 2026-10-20
@@ -243,8 +292,8 @@ las de 5.1 y 5.2 son comparables.
   DANE y la reputación salen en cuanto se conocen los MX, la autorización de informes en
   cuanto se conoce DMARC, los selectores DKIM fijos sin esperar al SPF, y las sondas de
   cada nivel del árbol SPF a la vez que sus `include`. Medido con DoH de Google, las
-  mismas notas y la caché vacía: salesforce.com de 2,2 s a 0,6 s, mercadona.es de 2,1 s
-  a 0,7 s, gruporamos.com de 1,1 s a 0,7 s.
+  mismas notas y la caché vacía, en tres dominios: de 2,2 s a 0,6 s, de 2,1 s a 0,7 s y
+  de 1,1 s a 0,7 s.
 - **Sin la espera fija de 300 ms** antes de pintar el resultado.
 - **Cola DNS con prioridad, tope por zona y cancelación.** El tope de 6 consultas a la
   vez protege a los autoritativos del dominio auditado; ahora es por zona (con un techo
@@ -357,9 +406,9 @@ dominios reales y, sobre todo, se explica.
   naturales de la distribución y se mantienen: cortar por percentiles partía grupos con la
   misma postura por diferencias triviales (74 frente a 76 es una clave DKIM de 1024 bits).
   El tope de A+ se deriva ahora de su corte.
-- **Recalibración:** microsoft.com de 78 a 82 (B); ncsc.gov.uk de 80 a 84 (B); un dominio
+- **Recalibración:** un dominio grande con Microsoft 365, de 78 a 82 (B); otro, de 80 a 84 (B); un dominio
   con autenticación perfecta y MX directo a Microsoft 365, de 73 a 76 (B). Los que tienen un
-  gateway no cambian (salesforce.com sigue en 87).
+  gateway no cambian (el medido con Proofpoint sigue en 87).
 
 ### Añadido
 
@@ -409,9 +458,9 @@ Hornetsecurity, un ICES…) por fin cuenta, y se dice en la tarjeta.
 - **Los topes pasan a la nota global,** con la misma semántica: sin DMARC en enforcement no
   se pasa de 45 (D), por muy bueno que sea el gateway; sin la suplantación verificada del
   todo, de 94. Con filtrado solo nativo, el máximo posible es 88 (A).
-- **Recalibración:** salesforce.com (Proofpoint, transporte F) pasa de 94 a 87 (A).
-  ncsc.gov.uk (autenticación perfecta, Microsoft 365 nativo, transporte D), de 100 (A+) a
-  80 (B). iberdrola.es (Trend Micro), de 94 a 85 (A). telefonica.com sigue en 45 (D).
+- **Recalibración:** un dominio con Proofpoint y transporte F pasa de 94 a 87 (A). Uno con
+  autenticación perfecta, Microsoft 365 nativo y transporte D, de 100 (A+) a 80 (B). Uno con
+  Trend Micro, de 94 a 85 (A). Uno sin DMARC en enforcement sigue en 45 (D).
 
 ### Añadido
 
@@ -475,25 +524,25 @@ transporte se evalúa aparte.
 - **MTA-STS publicado pero no descargado** cuenta como "publicado, sin verificar" (25 de 40),
   no como ausente.
 
-Medido sobre los mismos dominios, solo por DNS y con los ajustes por defecto:
+Medido sobre los mismos once dominios, solo por DNS y con los ajustes por defecto:
 
 | Dominio | v3.3.0 | v4.0.0 | Transporte |
 |---|---|---|---|
-| telefonica.com | 54 D (débil) | 45 D · Suplantable | F |
-| support.apple.com | 32 F (débil) | 94 A · Protegido | No aplica |
-| apple.com | 65 C | 93 A · Protegido | F |
-| iberdrola.es | 54 D | 94 A · Protegido | F |
-| santander.com | 60 C | 94 A · Protegido | F |
-| github.com | 61 C | 93 A · Protegido | F |
-| google.com | 81 A | 94 A · Protegido | D |
-| paypal.com | 73 B | 94 A · Protegido | F |
-| mailbox.org | 93 A+ | 94 A · Protegido | A |
-| posteo.de | 63 C (débil) | 26 F · Suplantable | A |
-| ncsc.gov.uk | 87 A | 100 A+ · Protegido | D |
+| Dominio A | 54 D (débil) | 45 D · Suplantable | F |
+| Dominio B (subdominio, `sp=reject` heredado) | 32 F (débil) | 94 A · Protegido | No aplica |
+| Dominio C | 65 C | 93 A · Protegido | F |
+| Dominio D | 54 D | 94 A · Protegido | F |
+| Dominio E | 60 C | 94 A · Protegido | F |
+| Dominio F | 61 C | 93 A · Protegido | F |
+| Dominio G | 81 A | 94 A · Protegido | D |
+| Dominio H | 73 B | 94 A · Protegido | F |
+| Dominio I | 93 A+ | 94 A · Protegido | A |
+| Dominio J (`p=none`) | 63 C (débil) | 26 F · Suplantable | A |
+| Dominio K | 87 A | 100 A+ · Protegido | D |
 
-posteo.de baja porque publica `p=none`: su transporte es ejemplar, pero su dominio se puede
-suplantar. telefonica.com, igual. support.apple.com sube porque `sp=reject` de apple.com lo
-protege aunque no tenga MX ni SPF propios.
+El de `p=none` baja aunque su transporte sea ejemplar: su dominio se puede suplantar. El
+subdominio sube porque el `sp=reject` del dominio principal lo protege aunque no tenga MX ni
+SPF propios.
 
 ### DMARCbis: qué política cuenta
 
@@ -545,13 +594,13 @@ receptores.
 ### Privacidad
 
 - **Nuevo ajuste "Descargar la política MTA-STS", apagado por defecto.** Esa petición es CORS:
-  deja en los registros del prospecto la IP del auditor y el `Origin` de la app. Sin ella,
+  deja en los registros del dominio auditado la IP del auditor y el `Origin` de la app. Sin ella,
   MTA-STS se comprueba por DNS.
 - **Nuevo ajuste "Cargar logotipos BIMI", encendido por defecto.** Una imagen no envía
   `Origin` y la página va sin Referer, así que el servidor del logo (casi siempre una CDN) solo
   ve la IP. Apagado, el logo se carga con un clic.
 - **Google DoH con `edns_client_subnet=0.0.0.0/0`:** la red del auditor ya no llega a los DNS
-  autoritativos del prospecto.
+  autoritativos del dominio auditado.
 - **`<meta name="referrer" content="no-referrer">`** en la página.
 
 ### Corregido
@@ -562,8 +611,8 @@ receptores.
   en `render.dom.test.js`, comprobado contra el código anterior: allí falla.
 - **Verificación de destinos externos** (RFC 9990 §4): ahora se antepone el dominio donde se
   encontró la política. En los subdominios que la heredaban salía un falso "no autorizado".
-- **Heurística de dominio raíz:** una marca de tres letras o menos bajo un ccTLD (ine.es,
-  dhl.de, abc.es) ya no se toma por sufijo público. Provocaba MX propios presentados como
+- **Heurística de dominio raíz:** una marca de tres letras o menos bajo un ccTLD (como
+  `abc.example`) ya no se toma por sufijo público. Provocaba MX propios presentados como
   "externos", DMARC sin heredar y destinos propios "no autorizados".
 - **Hospedaje:** un TLSA en un MX de Microsoft 365 ya no cuenta como indicio de servidor propio.
 - **Analizador de cabeceras:** `sophosmail.com` hacía pasar por simulación de Sophos Phish Threat
@@ -596,9 +645,9 @@ receptores.
 - **Detección de hospedaje del correo: nube, híbrido u on-premise** (`js/mailHosting.js`).
   La herramienta deducía el "proveedor de correo" del registro MX, pero **el MX es el filtro
   de entrada, no la plataforma de buzón**. Con un SEG delante (Proofpoint, Mimecast,
-  Hornetsecurity, IronPort) el MX tapa por completo lo que hay detrás: telefonica.es y
-  mercadona.es tienen ambos un gateway en el MX y, sin embargo, una tiene los buzones en
-  Microsoft 365 y la otra en su propio centro de datos. El panel de proveedor pasa a mostrar
+  Hornetsecurity, IronPort) el MX tapa por completo lo que hay detrás: dos empresas
+  pueden tener ambas un gateway en el MX y, sin embargo, una los buzones en Microsoft 365 y
+  la otra en su propio centro de datos. El panel de proveedor pasa a mostrar
   tres filas —filtro de entrada, plataforma de buzón y hospedaje— cada una con su evidencia.
 - **Consumidor para el `type: 'self'` de `identifyMX`.** Ese valor se calculaba desde
   siempre y no lo leía nadie: cuando el MX pertenecía al propio dominio, `provider` se
@@ -611,7 +660,7 @@ receptores.
     consultar": un fallo transitorio de DNS no debe leerse jamás como ausencia de registro.
   - `getIpIntel()` perfila una IP con el mapeo IP→ASN de Team Cymru (que se sirve por DNS) y
     su PTR. Cuando una empresa anuncia sus propios rangos, el ASN lleva literalmente su
-    nombre: `AS_INDITEX`, `ASMERCADONA`.
+    nombre.
   - `getDkimSelectorChain()` conserva el CNAME que `getDKIM` descarta. En Microsoft 365 ese
     destino apunta al tenant (`…onmicrosoft.com`) y hasta revela su nombre.
 - **`reverseIpForDns()`** generaliza la inversión de IP que hasta ahora solo usaban las RBL.
@@ -624,7 +673,7 @@ receptores.
 - **La clasificación no toca la puntuación.** On-premise no es inseguro per se; penalizarlo
   sería una afirmación que los datos no sostienen, y el mismo error de categoría —confundir
   infraestructura con control de seguridad— que este cambio viene a corregir.
-- **`undetermined` es un resultado de primera clase.** ugr.es no da señales suficientes y se
+- **`undetermined` es un resultado de primera clase.** Un dominio sin señales suficientes se
   presenta como "no determinable con DNS público", sin insignia y sin porcentaje: un "0%"
   junto a "no determinable" sugeriría una medición donde no hay ninguna.
 - **Varias señales pesan por debajo del umbral a propósito**, para que no puedan decidir
@@ -635,7 +684,7 @@ receptores.
   NOERROR para dominios de Google Workspace); leer la ausencia de `autodiscover` como
   indicio de on-premise (es un protocolo de Microsoft, Workspace no lo publica nunca); y
   leer los literales `ip4:` del SPF como indicio de buzones locales (hablan del relé de
-  salida — telefonica.es publica 17 rangos propios y tiene los buzones en M365).
+  salida: se midió un dominio con 17 rangos propios y los buzones en M365).
 
 ### Corregido
 
@@ -646,9 +695,8 @@ receptores.
 ### Verificación
 
 Las reglas se calibraron contra medidas en vivo y los tests unitarios usan esas medidas
-como fixtures: telefonica.es → nube; inditex.com y congreso.es → híbrido (con tenant);
-mercadona.es y csic.es → on-premise; ugr.es → no determinable; cabify.com, glovoapp.com y
-wallapop.com → nube (Workspace).
+como fixtures, con nombres ficticios: cuatro en la nube (uno en Microsoft 365 y tres en
+Workspace), dos híbridos (con tenant), dos on-premise y uno no determinable.
 
 ## [3.2.0] - 2026-09-05
 
@@ -689,30 +737,29 @@ wallapop.com → nube (Workspace).
 ### Cambiado
 
 - **El desglose de la puntuación viene desplegado.** La nota sola no dice nada accionable;
-  el desglose por categorías es lo que se lleva a la conversación, así que tenerlo detrás
+  el desglose por categorías es lo que lo explica, así que tenerlo detrás
   de un clic lo escondía justo a quien lo necesita. La flecha ahora sirve para **ocultarlo**,
   y la etiqueta alterna entre "Ocultar desglose" y "Ver desglose". El cambio de etiqueta se
   hace moviendo el `data-i18n`, no solo el texto: así un cambio de idioma la retraduce en el
   estado en el que esté en vez de restaurar la cadena del HTML.
-- **Modal del selector DKIM, reescrito para preventa.** Decía *"solo pídele: «Por favor,
-  envíame un correo de prueba desde tu cuenta corporativa»"*. A un cliente potencial no se
-  le pide un correo porque sí. Ahora parte de lo que ya se tiene: *"Si esa organización te
+- **Modal del selector DKIM, reescrito.** Decía *"solo pídele: «Por favor,
+  envíame un correo de prueba desde tu cuenta corporativa»"*. A un tercero no se le pide
+  un correo porque sí. Ahora parte de lo que ya se tiene: *"Si esa organización te
   ha enviado algún correo alguna vez —una respuesta, una convocatoria de reunión, un hilo
   cualquiera—, ya tienes el dato en tu bandeja"*. El apartado pasa a llamarse
   **"El truco del Email"**.
 
 ### Eliminado
 
-- **El "truco" de preguntar al departamento de TI** del prospecto qué selectores DKIM tiene
-  activos. Esa llamada no se va a hacer: quedaría mal.
+- **El "truco" de preguntar al departamento de TI** del dominio auditado qué selectores DKIM tiene
+  activos. Auditando desde fuera, esa pregunta no se puede hacer.
 - **El párrafo del "superpoder de emergencia"** (el ejemplo del selector `envios2026`).
-  Describía un escenario de soporte a un cliente ya firmado, que no es el uso real de la
-  herramienta.
+  Describía un escenario con acceso al dominio, que no es el uso real de la herramienta.
 
 ## [3.1.0] - 2026-08-28
 
-Esta versión parte de una auditoría real de `gruporamos.com` y de una constatación sobre
-cómo se usa la herramienta: se audita el dominio de un TERCERO, antes de hablar con él.
+Esta versión parte de una auditoría real y de una constatación sobre
+cómo se usa la herramienta: se audita el dominio de un TERCERO.
 Nunca se va a tener acceso privilegiado a ese dominio ni un correo suyo.
 
 ### Añadido
@@ -721,7 +768,7 @@ Nunca se va a tener acceso privilegiado a ese dominio ni un correo suyo.
   ~116 consultas DoH y salían en picos de **42 a la vez**. Los servidores autoritativos
   pequeños responden SERVFAIL a una parte *aleatoria* de esa ráfaga, y el resolver público
   lo reenvía: la consulta se perdía aunque el registro existiera. Medido en
-  `gruporamos.com` (`ns33/ns34.worldnic.com`), donde el subconjunto que fallaba cambiaba en
+  una zona alojada en `worldnic.com`, donde el subconjunto que fallaba cambiaba en
   cada pasada. Contra la intuición, **el análisis salió más rápido**: la ventana de
   consultas DoH baja de **3095 ms a 782 ms**, porque cada SERVFAIL costaba antes una cadena
   completa de tres resolvers. `google.com` mantiene su nota (81) y su número de consultas.
@@ -749,7 +796,7 @@ Nunca se va a tener acceso privilegiado a ese dominio ni un correo suyo.
 - **Un SERVFAIL en el detector de awareness era un falso negativo silencioso.** `_doh()`
   capturaba el error y devolvía `{ Answer: [] }`, indistinguible de "consultado y no hay
   nada": un dominio con el DNS caído salía como "no usa ninguna plataforma de awareness".
-  Preparando una visita comercial, ese falso negativo se toma por una respuesta.
+  Ese falso negativo se toma por una respuesta.
 - **El panel pedía algo imposible en una auditoría de terceros.** Decía *"Para confirmarlo
   hace falta una cabecera de un correo de simulación recibido"* y *"Pega las cabeceras de
   un correo de simulación abajo"*. Nunca se va a tener un correo de simulación de un
@@ -809,11 +856,10 @@ Nunca se va a tener acceso privilegiado a ese dominio ni un correo suyo.
   para no romper imports.
 
   *Alcance medido* sobre 40 dominios reales (grandes empresas de tecnología, banca y energía):
-  afectaba a **2 de los 39** que publican informes (Amazon y Atlassian). La mayoría de las
+  afectaba a **2 de los 39** que publican informes. La mayoría de las
   organizaciones grandes usa un procesador externo (Agari, Proofpoint, dmarcian, Valimail,
   Redsift, Cisco…), que sí requiere autorización — y **24 de 25** la publican correctamente,
-  así que el error rojo solo salta ya donde debe. El caso restante, `santander.com` →
-  `gsnetcloud.com`, se comprobó a mano: el dominio de destino existe pero no publica el
+  así que el error rojo solo salta ya donde debe. El caso restante se comprobó a mano: el dominio de destino existe pero no publica el
   registro, así que sus informes se descartan de verdad. Es un hallazgo legítimo.
 - **DANE dejaba de castigarse dos veces.** DANE (RFC 7672) se apoya en DNSSEC: sin la zona
   firmada no es desplegable, así que restar 7 puntos a un dominio que ya pierde 8 por no tener
@@ -905,8 +951,7 @@ A+. **Las notas de v3 no son comparables con las de v2.x.**
   el informe pintan como «señales indirectas (no concluyentes)».
 - **Falso positivo sistemático de SEG**: cualquier MX cuyo dominio raíz no coincidiera con
   el analizado se anunciaba como capa de seguridad, con el dominio como "nombre de
-  producto" (paypal.com → «paypalcorp.com», acme.com → «acmegroup.net», empresa.es →
-  «empresa.com»). Los SEG reales los reconoce el diccionario antes de llegar a ese
+  producto" (acme.com → «acmegroup.net», empresa.es → «empresa.com»). Los SEG reales los reconoce el diccionario antes de llegar a ese
   atajo, así que no aportaba ninguna detección: solo afirmaciones insostenibles. Ahora
   esos MX se presentan como **«MX externo no identificado»**, con la pista de si comparte
   nombre de marca con el dominio (probable infraestructura propia) y un botón para

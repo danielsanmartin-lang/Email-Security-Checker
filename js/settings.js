@@ -3,7 +3,12 @@
 // herramienta se usa también en auditorías confidenciales: quién resuelve el DNS y
 // si el dominio pasa por un proxy público de terceros no puede ser una decisión
 // tomada en el código.
+import { dohWireUrl, DNS_MESSAGE } from './dnsWire.js';
+
 const STORAGE_KEY = 'esc_settings';
+
+// Servicio propio de la app (Cloudflare Worker, ver worker/realm.js).
+export const APP_SERVICE_URL = 'https://esc-realm.daniel-sanmartin.workers.dev';
 
 export const DEFAULT_SETTINGS = {
     // Resolver DoH primario: 'google' | 'cloudflare' | 'quad9' | 'custom'
@@ -29,9 +34,11 @@ export const DEFAULT_SETTINGS = {
     // forma de confirmar Microsoft 365 aunque haya un gateway delante del MX. Envía el
     // dominio auditado a Microsoft, igual que los logs CT lo envían a crt.sh.
     lookupEntraTenant: true,
-    // Cómo inicia sesión el dominio en Microsoft 365 (gestionado por Entra ID o federado
-    // con Okta, AD FS…). Por defecto ENCENDIDO: va al Worker propio de la app
-    // (esc-realm.*.workers.dev), que pregunta a Microsoft; nunca al dominio auditado.
+    // Uso del servicio propio de la app (APP_SERVICE_URL): cómo inicia sesión el dominio en
+    // Microsoft 365 (gestionado por Entra ID o federado con Okta, AD FS…) y sus certificados
+    // públicos. Por defecto ENCENDIDO: pregunta a Microsoft y a los registros de
+    // certificados, nunca al dominio auditado. Apagado, los certificados se consultan
+    // directamente desde el navegador.
     lookupIdentityRealm: true,
     // URL de un JSON de fingerprints de awareness para mantener las firmas al día.
     fingerprintsUrl: '',
@@ -52,7 +59,9 @@ export const ADVANCED_TOOLS = [
     { setting: 'showHeaderAnalyzer', elements: ['awareness-header-tool'] }
 ];
 
-// Resolvers conocidos. `headers` es lo que exige cada uno para responder en JSON.
+// Resolvers conocidos. `headers` es lo que exige cada uno para responder: Google y
+// Cloudflare hablan JSON; Quad9 retiró esa API en mayo de 2025 y solo queda su DoH
+// estándar, binario (`wire: true`, ver dnsWire.js).
 // Nota: los que se añadan aquí deben estar también en el connect-src del CSP de
 // index.html, o el navegador bloqueará la petición.
 export const RESOLVERS = {
@@ -70,8 +79,9 @@ export const RESOLVERS = {
     },
     quad9: {
         label: 'Quad9',
-        url: (name, type) => `https://dns.quad9.net:5053/dns-query?name=${encodeURIComponent(name)}&type=${type}`,
-        headers: { 'Accept': 'application/dns-json' }
+        url: (name, type) => dohWireUrl('https://dns.quad9.net/dns-query', name, type),
+        headers: { 'Accept': DNS_MESSAGE },
+        wire: true
     }
 };
 
@@ -119,7 +129,9 @@ export function resetSettingsCache() {
  * Lista ordenada de resolvers a usar: primero el elegido, luego los demás como
  * respaldo. Con un resolver PROPIO no hay respaldo público: quien lo configura lo
  * hace justamente para que el dominio auditado no salga de su infraestructura.
- * @returns {Array<{label: string, url: string, headers?: object}>}
+ * Un nombre que no cabe en DNS (un include de SPF mal escrito, por ejemplo) no se puede
+ * codificar en binario: ese resolver se salta y quedan los demás.
+ * @returns {Array<{label: string, url: string, headers?: object, wire?: boolean}>}
  */
 export function resolverChain(name, type) {
     const s = getSettings();
@@ -133,9 +145,13 @@ export function resolverChain(name, type) {
     }
     const primary = RESOLVERS[s.resolver] ? s.resolver : DEFAULT_SETTINGS.resolver;
     const order = [primary, ...Object.keys(RESOLVERS).filter(k => k !== primary)];
-    return order.map(key => {
-        const r = RESOLVERS[key];
-        return { label: r.label, url: r.url(name, type), ...(r.headers ? { headers: r.headers } : {}) };
+    return order.flatMap(key => {
+        const { label, url, headers, wire } = RESOLVERS[key];
+        try {
+            return [{ label, url: url(name, type), ...(headers ? { headers } : {}), ...(wire ? { wire } : {}) }];
+        } catch {
+            return [];
+        }
     });
 }
 

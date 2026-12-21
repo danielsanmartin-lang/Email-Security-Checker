@@ -23,8 +23,8 @@ describe('generateLookalikes', () => {
     });
 
     it('trabaja sobre el dominio registrable, no sobre el subdominio', () => {
-        const list = generateLookalikes('mail.bbva.com');
-        expect(domains(list)).toContain('bbva.es');
+        const list = generateLookalikes('mail.acme.com');
+        expect(domains(list)).toContain('acme.es');
         expect(domains(list).some(d => d.startsWith('mail'))).toBe(false);
     });
 
@@ -130,37 +130,58 @@ describe('assessLookalikeRisk (veredicto por reglas fijas)', () => {
     const mx = (over) => ({ domain: 'x.com', kind: 'mx', technique: 'tld', mx: ['mail.x.com'], spf: null, ...over });
     const keys = (r) => r.reasons.map(x => x.key);
 
-    // Los cuatro que reciben correo en zepo.app, con sus datos reales.
-    it('zepo.online: registrado hace un mes y reenvía el correo → alto', () => {
+    it('acme.online: registrado hace un mes, pero solo reenvía y no puede enviar → medio', () => {
         const r = assessLookalikeRisk(mx({
-            domain: 'zepo.online', mx: ['eforward1.registrar-servers.com', 'eforward2.registrar-servers.com'],
+            domain: 'acme.online', mx: ['eforward1.registrar-servers.com', 'eforward2.registrar-servers.com'],
             spf: 'v=spf1 include:spf.efwd.registrar-servers.com ~all',
             age: { status: 'new', registered: '2026-09-16T00:00:00Z', days: 34 }, cert: { status: 'active', days: 34 }
         }));
-        expect(r.level).toBe('high');
+        expect(r.level).toBe('medium');
         expect(keys(r)).toEqual(['new', 'forwarding', 'no_send']);
     });
 
-    it('ezpo.app: buzones en Google, registrado hace meses → medio', () => {
+    it('nuevo y con capacidad de enviar correo autenticado → alto', () => {
+        const age = { status: 'new', days: 34 };
+        expect(assessLookalikeRisk(mx({ mx: ['smtp.google.com'], age })).level).toBe('high');
+        expect(assessLookalikeRisk(mx({ spf: 'v=spf1 ip4:192.0.2.1 -all', age })).level).toBe('high');
+        // Si no se pudo leer su SPF, no se afirma que pueda.
+        expect(assessLookalikeRisk(mx({ spf: undefined, age })).level).toBe('medium');
+    });
+
+    it('con más de 5 años baja un nivel; con menos, no', () => {
+        const spf = 'v=spf1 include:_spf.google.com -all';
+        const old = (days) => ({ status: 'old', registered: '2015-01-01T00:00:00Z', days });
+        expect(assessLookalikeRisk(mx({ spf, age: old(5 * 365) })).level).toBe('low');
+        expect(assessLookalikeRisk(mx({ spf, age: old(5 * 365 - 1) })).level).toBe('medium');
+        expect(assessLookalikeRisk(mx({ spf, technique: 'homoglyph', age: old(4000) })).level).toBe('medium');
+        expect(assessLookalikeRisk(mx({ spf, technique: 'homoglyph', age: old(400) })).level).toBe('high');
+    });
+
+    it('marcado como propio por el usuario: propio, aunque las señales digan otra cosa', () => {
+        expect(assessLookalikeRisk(mx({ mx: ['smtp.google.com'], age: { status: 'new', days: 3 }, markedOwn: true })))
+            .toEqual({ level: 'own', reasons: [{ key: 'own_marked' }] });
+    });
+
+    it('amce.app: buzones en Google, registrado hace meses → medio', () => {
         const r = assessLookalikeRisk(mx({
-            domain: 'ezpo.app', technique: 'transposition', mx: ['smtp.google.com'], spf: 'v=spf1 include:_spf.google.com ~all',
+            domain: 'amce.app', technique: 'transposition', mx: ['smtp.google.com'], spf: 'v=spf1 include:_spf.google.com ~all',
             age: { status: 'old', registered: '2026-01-27T00:00:00Z', days: 266 }
         }));
         expect(r).toEqual({ level: 'medium', reasons: [{ key: 'mailbox', provider: 'Google Workspace' }, { key: 'old', registered: '2026-01-27T00:00:00Z' }] });
     });
 
-    it('zep.app: de 2018 y solo reenvía (su `mx` en el SPF son los reenviadores) → bajo', () => {
+    it('acm.app: de 2018 y solo reenvía (su `mx` en el SPF son los reenviadores) → bajo', () => {
         const r = assessLookalikeRisk(mx({
-            domain: 'zep.app', technique: 'omission', mx: ['fwd1.porkbun.com', 'fwd2.porkbun.com'], spf: 'v=spf1 mx include:_spf.porkbun.com ~all',
+            domain: 'acm.app', technique: 'omission', mx: ['fwd1.porkbun.com', 'fwd2.porkbun.com'], spf: 'v=spf1 mx include:_spf.porkbun.com ~all',
             age: { status: 'old', registered: '2018-05-08T00:00:00Z', days: 3087 }, cert: { status: 'recent', days: 26 }
         }));
         expect(r.level).toBe('low');
         expect(keys(r)).toEqual(['forwarding', 'no_send', 'old']);
     });
 
-    it('zepo.io: reenvío de Cloudflare, sin fecha de registro → bajo, y lo dice', () => {
+    it('acme.io: reenvío de Cloudflare, sin fecha de registro → bajo, y lo dice', () => {
         const r = assessLookalikeRisk(mx({
-            domain: 'zepo.io', mx: ['route1.mx.cloudflare.net', 'route2.mx.cloudflare.net'], spf: 'v=spf1 include:_spf.mx.cloudflare.net ~all',
+            domain: 'acme.io', mx: ['route1.mx.cloudflare.net', 'route2.mx.cloudflare.net'], spf: 'v=spf1 include:_spf.mx.cloudflare.net ~all',
             age: { status: 'unknown' }, cert: { status: 'recent', days: 30 }
         }));
         expect(r.level).toBe('low');
@@ -168,13 +189,13 @@ describe('assessLookalikeRisk (veredicto por reglas fijas)', () => {
     });
 
     it('un certificado reciente en un dominio nuevo se suma a los motivos', () => {
-        const r = assessLookalikeRisk(mx({ age: { status: 'new', days: 5 }, cert: { status: 'recent', days: 2 } }));
+        const r = assessLookalikeRisk(mx({ spf: 'v=spf1 a -all', age: { status: 'new', days: 5 }, cert: { status: 'recent', days: 2 } }));
         expect(r.level).toBe('high');
         expect(keys(r).slice(0, 2)).toEqual(['new', 'cert_new']);
     });
 
-    it('un homoglifo que puede enviar es alto aunque sea antiguo; uno que no puede, no', () => {
-        const old = { status: 'old', registered: '2015-01-01T00:00:00Z', days: 4000 };
+    it('un homoglifo que puede enviar es alto aunque no sea nuevo; uno que no puede, no', () => {
+        const old = { status: 'old', registered: '2025-01-01T00:00:00Z', days: 600 };
         expect(assessLookalikeRisk(mx({ technique: 'homoglyph', spf: 'v=spf1 ip4:192.0.2.1 -all', age: old })).level).toBe('high');
         expect(assessLookalikeRisk(mx({ technique: 'homoglyph', mx: ['acrne-com.mail.protection.outlook.com'], age: old })).level).toBe('high');
         expect(assessLookalikeRisk(mx({ technique: 'homoglyph', spf: 'v=spf1 -all', age: old })).level).toBe('low');
@@ -261,23 +282,23 @@ describe('técnicas ampliadas de lookalike (affix, keyboard, idn_homoglyph)', ()
 describe('vínculo de propiedad por DMARC compartido y tokens TXT', () => {
     it('extractDmarcReportAddrs ignora agregadores públicos compartidos y conserva destinos propios', () => {
         const addrs = extractDmarcReportAddrs([
-            'v=DMARC1; p=quarantine; rua=mailto:a.n7ges0vy@sdmarc.net,mailto:dmarc@zepo.dev!10m,mailto:dmarc_rua@emaildefense.proofpoint.com'
+            'v=DMARC1; p=quarantine; rua=mailto:a.n7ges0vy@sdmarc.net,mailto:dmarc@acme.dev!10m,mailto:dmarc_rua@emaildefense.proofpoint.com'
         ]);
-        expect(addrs).toEqual(['dmarc@zepo.dev']);
+        expect(addrs).toEqual(['dmarc@acme.dev']);
     });
 
     it('un parecido con el mismo destino de informes DMARC corporativo se marca como propio (dmarc_shared)', () => {
         const baseline = {
-            domain: 'zepo.app',
+            domain: 'acme.app',
             mx: ['aspmx.l.google.com'],
             ns: ['ns-200.awsdns-25.com'],
-            dmarcAddrs: ['dmarc@zepo.dev'],
+            dmarcAddrs: ['dmarc@acme.dev'],
             txtTokens: []
         };
         const candidate = {
             mx: ['aspmx.l.google.com'],
             ns: ['ns-1608.awsdns-09.co.uk'],
-            dmarcAddrs: extractDmarcReportAddrs(['v=DMARC1; p=quarantine; rua=mailto:dmarc@zepo.dev'])
+            dmarcAddrs: extractDmarcReportAddrs(['v=DMARC1; p=quarantine; rua=mailto:dmarc@acme.dev'])
         };
         expect(lookalikeOwnershipReason(candidate, baseline)).toBe('dmarc_shared');
         expect(classifyLookalike(candidate, baseline)).toBe('own');
@@ -297,7 +318,7 @@ describe('vínculo de propiedad por DMARC compartido y tokens TXT', () => {
     it('un parecido con un token de verificación TXT idéntico se marca como propio (txt_token)', () => {
         const token = 'google-site-verification=b_1ExiDtHPFyeUZZLDDQ3wN5-svPKtgn99ZMZSLjfBM';
         const baseline = {
-            domain: 'eurofragance.com',
+            domain: 'perfumes.example',
             mx: ['mxa-008dc701.gslb.pphosted.com'],
             ns: ['ns1.phdns.es'],
             dmarcAddrs: [],

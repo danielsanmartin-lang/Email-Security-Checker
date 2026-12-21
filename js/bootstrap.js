@@ -4,7 +4,8 @@
 // app.js quede como orquestación pura y testeable sin navegador: antes este bloque
 // de ~250 líneas era la razón de que app.js tuviera un 36% de cobertura.
 import { runAnalysis, cancelAnalysis, state } from './app.js';
-import { renderResults, showSection, closeKbModal, translateDOM, analyzeHeaders } from './ui.js';
+import { renderResults, showSection, closeKbModal, translateDOM, analyzeHeaders, renderLookalikes, renderAttacksPanel } from './ui.js';
+import { toggleOwnMark } from './ownLookalikes.js';
 import { copyReportToDocs } from './docsExport.js';
 import { KB } from './knowledge.js';
 import { setLanguage } from './lang.js';
@@ -212,25 +213,24 @@ export function init() {
         }
     }, opts);
 
-    // "¿Cómo se calcula la nota?": el contenido ya lo pinta renderResults (y lo traduce al
-    // cambiar de idioma); aquí solo se abre y se cierra. Escape y la trampa de foco son los
-    // genéricos de arriba.
-    const methodBtn = document.getElementById('score-method-btn');
-    const methodModal = document.getElementById('score-method-modal');
-    if (methodBtn && methodModal) {
-        const closeMethod = () => {
-            methodModal.classList.add('hidden');
-            methodBtn.focus();
+    // Modales que solo se abren y se cierran: "¿Cómo se calcula la nota?" (el contenido lo
+    // pinta renderResults) y la nota de privacidad del pie. Escape y la trampa de foco son
+    // los genéricos de arriba.
+    for (const id of ['score-method', 'privacy']) {
+        const openBtn = document.getElementById(`${id}-btn`);
+        const modal = document.getElementById(`${id}-modal`);
+        if (!openBtn || !modal) continue;
+        const closeBtn = document.getElementById(`${id}-close`);
+        const close = () => {
+            modal.classList.add('hidden');
+            openBtn.focus();
         };
-        methodBtn.addEventListener('click', () => {
-            methodModal.classList.remove('hidden');
-            const close = document.getElementById('score-method-close');
-            if (close) close.focus();
+        openBtn.addEventListener('click', () => {
+            modal.classList.remove('hidden');
+            closeBtn?.focus();
         }, opts);
-        const methodClose = document.getElementById('score-method-close');
-        const methodOverlay = document.getElementById('score-method-overlay');
-        if (methodClose) methodClose.addEventListener('click', closeMethod, opts);
-        if (methodOverlay) methodOverlay.addEventListener('click', closeMethod, opts);
+        closeBtn?.addEventListener('click', close, opts);
+        document.getElementById(`${id}-overlay`)?.addEventListener('click', close, opts);
     }
 
     // DKIM UI Logic
@@ -359,6 +359,17 @@ export function init() {
                 form.dispatchEvent(new Event('submit'));
                 window.scrollTo?.({ top: 0, behavior: 'smooth' });
             }
+            return;
+        }
+        const ownBtn = e.target.closest('[data-own-lookalike]');
+        const lookalike = state.currentResult && state.currentResult.lookalikeResult;
+        if (ownBtn && lookalike) {
+            const dom = ownBtn.getAttribute('data-own-lookalike');
+            toggleOwnMark(lookalike, dom);
+            renderLookalikes(lookalike);
+            renderAttacksPanel(state.currentResult, state.currentDomain);
+            // El panel se ha repintado entero: el foco vuelve al botón de la misma fila.
+            [...document.querySelectorAll('[data-own-lookalike]')].find(b => b.getAttribute('data-own-lookalike') === dom)?.focus();
             return;
         }
         const copyBtn = e.target.closest('[data-copy-target], [data-copy-dkim]');

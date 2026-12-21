@@ -4,7 +4,7 @@
 
 Email Security Audit
 
-A browser-based tool that audits an organisation's email security from its public DNS alone. Enter a domain and it identifies the email provider, the secure email gateway (SEG) or Integrated Cloud Email Security (ICES) solution in front of it and any **security awareness / phishing simulation platform** in use, scores how well the domain is protected against spoofing, and flags lookalike domains. It is for anyone who needs a quick, discreet read of a third party's email set-up, such as a security consultant or a sales team researching a prospect: no backend, no sign-up, exportable reports, and an interface in English, Spanish and German.
+A browser-based tool that audits an organisation's email security from its public DNS alone. Enter a domain and it identifies the email provider, the secure email gateway (SEG) or Integrated Cloud Email Security (ICES) solution in front of it and any **security awareness / phishing simulation platform** in use, scores how well the domain is protected against spoofing, and flags lookalike domains. It is for anyone who needs a quick, discreet read of a third party's email set-up, such as a security consultant or an IT team: no sign-up, exportable reports, and an interface in English, Spanish and German.
 
 🚀 **[TRY THE APP](https://danielsanmartin-lang.github.io/Email-Security-Checker/)**
 
@@ -40,12 +40,12 @@ A browser-based tool that audits an organisation's email security from its publi
 * **Possible attacks it is exposed to (v5.4):** fixed rules turn what is known about the domain into the attacks that fit it — spoofing of its own domain or subdomains, fraud from lookalike domains, a fake sign-in page for the provider it actually uses, and lures for the services that verify the domain (e-signature, file sharing, Jira, meetings…) — each with its level and the evidence behind it. Not scored. Above the DMARC panel, a plain-language card says whether **anyone can send email as @domain**, with a practical example, how far it goes and how to close it.
 * **Lookalike domains (typosquatting):** in the background, up to 80 variants of the domain are generated (another TLD, a country in the name, homoglyphs, letters left out, swapped or repeated, a hyphen) and the tool checks which ones are registered and which ones **receive email**, the usual vector for payment fraud. Those that share MX or NS with the audited domain, or delegate SPF or DMARC reports to it, are marked as probably its own. The first 3 that receive email are looked up in the certificate logs, and for those that receive email the registration date is requested via RDAP. Not scored.
   * **Risk verdict for each lookalike**, with fixed rules and the reasons on show (`assessLookalikeRisk`):
-    * **High:** receives email and was registered less than 90 days ago, or is a homoglyph that can send authenticated email.
+    * **High:** can send authenticated email and was registered less than 90 days ago, or is a homoglyph that can send it.
     * **Medium:** can send authenticated email, because it has mailboxes with a provider (Google, Microsoft, Zoho…) or an SPF record that authorises sending servers or services. It is also medium if, with no registration date available, its first certificate is less than 30 days old, or if it is parked and new.
     * **Low:** does not receive email, or only forwards it (Namecheap, Porkbun, Cloudflare Email Routing, ImprovMX, Forward Email) or parks it.
     * **Own:** linked to the audited domain.
 
-    The panel and the report sort by risk, and the badge counts the high-risk lookalikes or, if there are none, the medium-risk ones. If any are high risk, a warning above the table (and in the report) explains that this profile often comes before payment fraud (BEC) or a phishing campaign, without claiming that an attack is under way. No signal proves intent: a lookalike may belong to a legitimate company with a similar name.
+    The panel and the report sort by risk, and the badge counts the high-risk lookalikes or, if there are none, the medium-risk ones. A lookalike registered for more than 5 years drops one level, and one that is new but cannot send is medium. You can mark a lookalike as your own; the mark stays in the browser. If any are high risk, a notice above the table (and in the report) suggests reviewing them, without accusing anyone. No signal proves intent: a lookalike may belong to a legitimate company with a similar name.
 * **Subdomains with mail:** of the names seen in public certificates, the tool queries those that look as if they send email (news., marketing., mail.…): their SPF, their MX and the DMARC policy that applies to them, either their own or the one inherited through `sp`. A `p=reject` with `sp=none` leaves precisely the newsletter subdomain open to spoofing. Not scored.
 * **Sending surface:** how many services authorised in the SPF record can send as the domain. Reported, not scored.
 * **DMARC aggregate report (RUA) viewer:** drop in a `.xml`, `.xml.gz` or `.zip` file and see who sends on behalf of the domain, in what volume and what percentage authenticates. Decompression and parsing happen **in the browser**, without uploading the file anywhere.
@@ -56,7 +56,7 @@ A browser-based tool that audits an organisation's email security from its publi
 
 This project is built on a **Pure Frontend (Serverless)** architecture:
 
-* **No backend:** All processing and record parsing happens on the client.
+* **Processing in the browser:** records are queried and parsed on the client. The only server piece is an optional Cloudflare Worker for lookups that browsers cannot make or that need a cache.
 * **DNS-over-HTTPS (DoH):** Uses the public Google DNS and Cloudflare DNS APIs with automatic fallback.
 * **Certificate Transparency (crt.sh, Certspotter):** the names on the domain's public certificates feed the awareness detector, mail hosting, subdomains with mail and the lookalike domains' certificates.
 * **RDAP (each TLD's registry):** the registration date of lookalike domains that receive email shows whether a recent certificate is a campaign being prepared (new domain) or a renewal (old domain).
@@ -68,9 +68,11 @@ js/
 ├── app.js               # runAnalysis(): lanza el análisis y pinta el resultado
 ├── analysis.js          # performAnalysis(): el análisis completo, sin interfaz (también en Node)
 ├── lookalike.js         # Dominios parecidos: variantes, clasificación y veredicto de riesgo (puro)
+├── ownLookalikes.js     # Parecidos marcados como propios (solo en el navegador)
 ├── state.js             # Estado global compartido (rompe el ciclo app ↔ export)
 ├── settings.js          # Preferencias: resolver DoH, proxy CORS opt-in, tenant, firmas externas
 ├── api.js               # Motor DoH (getMX, getSPF, getDMARC, getDKIM…): caché, dedup y cola por zona
+├── dnsWire.js           # Formato binario de DNS (RFC 8484), para Quad9 (puro)
 ├── ct.js                # Certificate Transparency (crt.sh + Certspotter), compartido
 ├── rdap.js              # Fecha de registro de los dominios parecidos (RDAP + bootstrap de IANA)
 ├── mailSubdomains.js    # Subdominios con correo vistos en CT: selección y clasificación (puro)
@@ -130,17 +132,18 @@ css/fonts/               # Tipografías autoalojadas (sin Google Fonts)
 
 ## 🔐 Privacy and third-party services
 
-The tool is 100% client-side and has no backend of its own. **Everything that goes out to a
-third party is configurable or switched off by default**, because the tool is also used in
-confidential audits.
+The analysis runs in the browser, with one small service of its own (a Cloudflare Worker).
+These are the services that receive data; the app's footer carries the same information as a
+privacy note. The Microsoft lookups, the Worker, the BIMI logo, the MTA-STS download and the
+CORS proxy can be switched on or off in Settings; certificate and RDAP lookups cannot.
 
 * **DNS-over-HTTPS:** all DNS queries. Google (`dns.google`) by default, with Cloudflare and
   Quad9 as fallbacks. In **Settings** you can choose the resolver or enter your own; with your
-  own resolver **no public fallback resolver is used**, so the audited domain never leaves your
-  infrastructure. Google is sent `edns_client_subnet=0.0.0.0/0`: without it, Google would
+  own resolver **no public fallback resolver is used**, although the domain still reaches the
+  other services below. Quad9 is queried in binary format (RFC 8484). Google is sent `edns_client_subnet=0.0.0.0/0`: without it, Google would
   forward an approximation of your network to the audited domain's authoritative DNS servers.
 * **The audited domain's servers.** Fetching the MTA-STS policy directly is a CORS request:
-  it would leave your IP address and the app's `Origin` in the prospect's logs. It is **off**
+  it would leave your IP address and the app's `Origin` in the audited domain's logs. It is **off**
   by default (setting *Download the MTA-STS policy directly from the audited domain*): MTA-STS
   is checked via DNS only and credited as "published, not verified". The **BIMI logo does load
   by default** (setting *Load the BIMI logo automatically*): an image carries no `Origin` and
@@ -150,7 +153,8 @@ confidential audits.
   because of CORS): **off by default**. Without it, a policy that cannot be downloaded counts
   as *published, not verified*. It can be switched on in Settings.
 * **Certificate Transparency (`crt.sh` and `api.certspotter.com`):** the audited domain and,
-  at most, the 3 lookalike domains that receive email are sent as search parameters. They feed
+  at most, the 3 lookalike domains that receive email are sent as search parameters. The app's
+  own service is asked first; the browser goes direct if it fails or is switched off. They feed
   awareness, hosting, subdomains with mail and the lookalikes' certificates. The audited
   domain is never contacted.
 * **RDAP (`data.iana.org` and each TLD's registry):** IANA's list says which registry serves
@@ -164,7 +168,7 @@ confidential audits.
   domain is in a Microsoft Entra tenant. It receives the audited domain; **on by default**
   because it goes to Microsoft rather than to the audited domain's servers, and it can be
   switched off in Settings (*Look up the Microsoft tenant*). No credentials and no `Referer`.
-* **Sign-in lookup (`esc-realm.daniel-sanmartin.workers.dev`, this app's own Cloudflare Worker, `worker/realm.js`):** Microsoft's sign-in discovery service has no CORS, so the Worker relays it. It receives the audited domain, asks only `login.microsoftonline.com`, strips the query from the provider URL, returns CORS only to this app, and stores nothing. **On by default** because it never touches the audited domain's servers; switch it off in Settings (*Look up how the domain signs in to Microsoft 365*).
+* **The app's own service (`esc-realm.daniel-sanmartin.workers.dev`, this app's own Cloudflare Worker, `worker/realm.js`):** Microsoft's sign-in discovery service has no CORS, so the Worker relays it, and it also looks up certificates in crt.sh and, with a key, Certspotter. It receives the audited domain and up to 3 lookalikes, strips the query from the provider URL, answers only this app, limits requests per IP and caches certificate answers for up to 24 hours without linking them to the visitor. **On by default** because it never touches the audited domain's servers; switch it off in Settings (*Use the app's own service*).
 * **Fonts:** self-hosted in `css/fonts/`. The app **makes no requests to Google Fonts**.
 * **Content-Security-Policy** declared in `index.html`: `default-src 'self'`,
   `script-src 'self'`, `base-uri 'none'` and `form-action 'none'`. `connect-src` lists the
@@ -220,7 +224,7 @@ The app works without a build step (that is how it is developed and how the test
 try what gets published: `npm run build` and serve `dist/` (for example,
 `npx http-server dist -p 8100`).
 
-The suite (**687 tests**, ~93% coverage) covers the Awareness module (mocked DNS fixtures),
+The suite (**865 tests**, ~94% coverage) covers the Awareness module (mocked DNS fixtures),
 header analysis (`headerAnalyzer`), the parsers and validators (`parseSPF` with indices,
 `parseDMARC`, `parseMTASTSPolicy`, `validateMTASTSPolicy`, `analyzeDKIMRecord` with RSA and
 Ed25519, `validateTlsRptRua`, `checkMtaStsMxCoverage`), the analyser (`extractRootDomain`,
@@ -262,7 +266,11 @@ Every push/PR runs in CI through GitHub Actions:
 
 > Details of recent versions now live in **[CHANGELOG.md](CHANGELOG.md)** (Keep a Changelog format, written in Spanish). The long history is kept below for compatibility.
 
-### v5.6.0 — Expanded European SEG/provider KB, sharper MX matching & MX panel UX (current)
+### v5.7.0 — Working Quad9, more careful wording and a privacy note (current)
+
+See **[CHANGELOG.md](CHANGELOG.md)**. In short: Quad9 works again (RFC 8484 binary format); certificates are looked up through the app's own service first, with a cache; a lookalike domain is high risk only if it can send email, and can be marked as your own; the texts no longer claim more than DNS can show; and the footer carries a privacy note.
+
+### v5.6.0 — Expanded European SEG/provider KB, sharper MX matching & MX panel UX
 
 See **[CHANGELOG.md](CHANGELOG.md)**. In short: `KB 3.5.0` adds Iberlayer, Heimdal, Retarus, Vade, Mailinblack, Altospam, SEPPmail, Cloudflare Area 1 MX, Trustifi, PowerDMARC and Spanish hosting providers; vendor names are unified across MX/SPF/TXT/DKIM; `identifyMX` enforces DNS label boundaries; `SHARED_MX` covers shared SEG MXs in lookalike ownership; and the MX panel gains a `+ Classify` quick button, compact ASN grouping and balanced IP→ASN profiling across MX hosts.
 
@@ -305,7 +313,7 @@ See **[CHANGELOG.md](CHANGELOG.md)** for details. In short: the ring no longer m
 spoofing alone but the protection of the whole email ecosystem, with spoofing (60), inbound
 filtering (25) and transport (15). An extra security layer on the MX (Proofpoint,
 Mimecast…) or an ICES counts in full, native Microsoft 365 or Google filtering counts for
-half, and an unidentified MX is not assessed. salesforce.com (Proofpoint) scores 87 (A); a
+half, and an unidentified MX is not assessed. A measured domain with Proofpoint scores 87 (A); a
 domain with perfect authentication and its MX pointing straight at Microsoft 365 scores 73 (B).
 **v5 scores are not comparable with v4 scores.**
 
@@ -315,8 +323,8 @@ See **[CHANGELOG.md](CHANGELOG.md)** for details. In short: the score stops addi
 transport and brand on top of authentication and instead answers whether the domain can be
 spoofed, counting the DMARC policy that is **actually** applied under RFC 9989 (`t=y`, `pct`,
 inheritance through `sp`, invalid values, duplicate records) with the RFC's Tree Walk.
-Transport gets a separate score. support.apple.com goes from F to A, iberdrola.es from D to
-A and posteo.de, which publishes `p=none`, from C to F. An HTML injection in the exported
+Transport gets a separate score. A subdomain protected by an inherited `sp=reject` goes from F
+to A, and a domain that publishes `p=none`, from C to F. An HTML injection in the exported
 report is also closed, and the MTA-STS policy is no longer downloaded by default. **v4
 scores are not comparable with v3 scores.**
 
@@ -324,7 +332,7 @@ scores are not comparable with v3 scores.**
 
 See **[CHANGELOG.md](CHANGELOG.md)** for details. In short: the tool used to infer the
 provider from the MX record, but the MX is the **inbound filter**, not the **mailbox
-platform** — telefonica.es and mercadona.es both have a gateway in front, yet one keeps its
+platform** — two companies can both have a gateway in front, yet one keeps its
 mailboxes in Microsoft 365 and the other in its own data centre. The two axes are now told
 apart, and the `type: 'self'` that `identifyMX` had always calculated — and that nothing
 ever read — finally serves a purpose.

@@ -1247,7 +1247,7 @@ describe('identifyMX: sufijos y MX propios sin heurística', () => {
         expect(identifyMX('mx.notiberlayer.com', 'acme.es').type).toBe('unknown');
         expect(identifyMX('mx01.antispameurope.com', 'acme.es').name).toBe('Hornetsecurity');
         expect(identifyMX('mx01.notantispameurope.com', 'acme.es').type).toBe('unknown');
-        expect(identifyMX('iberdrola.in.tmes.trendmicro.eu', 'iberdrola.es').name).toBe('Trend Micro Email Security');
+        expect(identifyMX('energetica.in.tmes.trendmicro.eu', 'energetica.example').name).toBe('Trend Micro Email Security');
     });
 });
 
@@ -1295,9 +1295,9 @@ describe('DNSSEC y DANE: firmar no basta, tiene que validar', () => {
 
 // ===========================================================================
 // Calibración contra dominios reales (v4, recalibrada en v5 con el filtrado entrante).
-// Los registros son los publicados el 2026-09-23 y, salesforce.com, el 2026-09-24
-// (consulta solo DNS); si alguno de estos casos cambia de letra, el modelo ha dejado de
-// decir lo que un receptor haría de verdad con el correo de ese dominio.
+// Registros con la forma de casos medidos (consulta solo DNS), con nombres ficticios; si
+// alguno cambia de letra, el modelo ha dejado de decir lo que un receptor haría de verdad
+// con el correo de ese dominio.
 // ===========================================================================
 describe('v5: calibración con dominios medidos', () => {
     const RSA_1024 = 'MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDHKI9Hv9UXFuaCMiUm4ByPZYWK4CySUGGnMLiUksN5v0eN7MlEbY1C3O8tU4yvGMGGrtJ279KC1EJi8twRn1bqVt5TsffmluZ6r5wZUndUHOLUmNubZdcaG8jW0uXy9w2pOJhr8sz+UAvXvthBnok0Ld8NL37wHC7lNePzrMYwGQIDAQAB';
@@ -1310,11 +1310,11 @@ describe('v5: calibración con dominios medidos', () => {
     };
     const mx = (...hosts) => hosts.map((host, i) => ({ priority: 10 + i, host }));
 
-    it('telefonica.com: p=none, aunque el resto esté bien, es suplantable (D)', () => {
-        const c = card(mx('telefonicacorp.mail.protection.outlook.com'),
-            'v=spf1 include:spf.protection.outlook.com include:_spf.telefonica.com include:_spf.salesforce.com -all',
+    it('operadora.example: p=none, aunque el resto esté bien, es suplantable (D)', () => {
+        const c = card(mx('operadoracorp.mail.protection.outlook.com'),
+            'v=spf1 include:spf.protection.outlook.com include:_spf.operadora.example include:_spf.salesforce.com -all',
             'v=DMARC1;p=none;pct=100;fo=1;ri=3600;rua=mailto:x@dmarc-reports.cloudflare.net;',
-            { domain: 'telefonica.com' },
+            { domain: 'operadora.example' },
             { spfLookups: 5, dkimRecords: { records: [
                 { selector: 'selector1', record: `v=DKIM1; k=rsa; p=${RSA_1024}` },
                 { selector: 'k1', record: `k=rsa; p=${RSA_1024}` }
@@ -1324,10 +1324,10 @@ describe('v5: calibración con dominios medidos', () => {
         expect(c.filtering).toMatchObject({ state: 'native', provider: 'Microsoft 365', score: 65 });
     });
 
-    it('support.apple.com: sin MX ni SPF, cubierto por sp=reject de apple.com (A, transporte no aplica)', () => {
+    it('soporte.marca.example: sin MX ni SPF, cubierto por sp=reject de marca.example (A, transporte no aplica)', () => {
         const c = card([], null, 'v=DMARC1; p=quarantine; sp=reject; rua=mailto:d@rua.agari.com; ruf=mailto:d@ruf.agari.com;', {
-            domain: 'support.apple.com', dmarcInherited: true, dmarcInheritedFrom: 'apple.com',
-            dmarcSource: 'org', dmarcPolicyDomain: 'apple.com', dmarcOrgDomain: 'apple.com'
+            domain: 'soporte.marca.example', dmarcInherited: true, dmarcInheritedFrom: 'marca.example',
+            dmarcSource: 'org', dmarcPolicyDomain: 'marca.example', dmarcOrgDomain: 'marca.example'
         });
         expect(c).toMatchObject({ score: 94, grade: 'A', level: 'protected' });
         expect(c.transport).toMatchObject({ applicable: false, score: null });
@@ -1338,12 +1338,12 @@ describe('v5: calibración con dominios medidos', () => {
         expect(keys).not.toContain('finding_spf_err');
     });
 
-    it('iberdrola.es: reject, SPF por redirect y Trend Micro en el MX; transporte F (A)', () => {
-        const c = card(mx('iberdrola.in.tmes.trendmicro.eu'), 'v=spf1 redirect=spf.iberdrola.com',
-            'v=DMARC1; p=reject; rua=mailto:dmarc_rua@iberdrola.com; ruf=mailto:dmarc_ruf@iberdrola.com; fo=1; aspf=s; adkim=s;',
-            { domain: 'iberdrola.es' },
-            { spfLookups: 6, spfTree: { domain: 'iberdrola.es', lookups: 6, children: [
-                { type: 'redirect', target: 'spf.iberdrola.com', tree: { domain: 'spf.iberdrola.com', lookups: 5, record: 'v=spf1 ip4:192.0.2.0/24 -all', children: [] } }
+    it('energetica.example: reject, SPF por redirect y Trend Micro en el MX; transporte F (A)', () => {
+        const c = card(mx('energetica.in.tmes.trendmicro.eu'), 'v=spf1 redirect=spf.energetica.example',
+            'v=DMARC1; p=reject; rua=mailto:dmarc_rua@energetica.example; ruf=mailto:dmarc_ruf@energetica.example; fo=1; aspf=s; adkim=s;',
+            { domain: 'energetica.example' },
+            { spfLookups: 6, spfTree: { domain: 'energetica.example', lookups: 6, children: [
+                { type: 'redirect', target: 'spf.energetica.example', tree: { domain: 'spf.energetica.example', lookups: 5, record: 'v=spf1 ip4:192.0.2.0/24 -all', children: [] } }
             ] } });
         // 0,60·100 + 0,25·100 + 0,15·0 = 85. Sin DKIM detectable no habría A+ de todos modos.
         expect(c).toMatchObject({ score: 85, grade: 'A', level: 'protected', cap: null });
@@ -1351,14 +1351,14 @@ describe('v5: calibración con dominios medidos', () => {
         expect(c.transport.grade).toBe('F');
     });
 
-    it('posteo.de: transporte ejemplar no compensa un DMARC en none (D / transporte A)', () => {
-        const daneRecords = { 'mx01.posteo.de': ['3 1 1 abc'] };
-        const c = card(mx('mx03.posteo.de', 'mx01.posteo.de'), 'v=spf1 ip4:185.67.36.0/23 ip6:2a05:bc0:1000::/47 ~all',
+    it('buzon.example: transporte ejemplar no compensa un DMARC en none (D / transporte A)', () => {
+        const daneRecords = { 'mx01.buzon.example': ['3 1 1 abc'] };
+        const c = card(mx('mx03.buzon.example', 'mx01.buzon.example'), 'v=spf1 ip4:185.67.36.0/23 ip6:2a05:bc0:1000::/47 ~all',
             'v=DMARC1; p=none; sp=quarantine; adkim=s; aspf=s', {
-                domain: 'posteo.de', daneRecords,
+                domain: 'buzon.example', daneRecords,
                 dnssec: { signed: true, hasDnskey: true, ad: true, validationKnown: true },
                 mtaSts: { record: 'v=STSv1; id=1', policy: { valid: false, validationReason: 'not_fetched' } },
-                tlsRpt: { record: 'v=TLSRPTv1; rua=mailto:tlsrpt@posteo.de', rua: ['mailto:tlsrpt@posteo.de'] }
+                tlsRpt: { record: 'v=TLSRPTv1; rua=mailto:tlsrpt@buzon.example', rua: ['mailto:tlsrpt@buzon.example'] }
             }, { spfLookups: 0 });
         // MX propio, filtrado neutro: 0,60·26 + 0,25·65 + 0,15·85 = 44,6. Con p=none no
         // podría pasar de 45 de todos modos.
@@ -1367,12 +1367,12 @@ describe('v5: calibración con dominios medidos', () => {
         expect(c.transport).toMatchObject({ applicable: true, score: 85, grade: 'A' });
     });
 
-    it('ncsc.gov.uk: suplantación perfecta, pero filtrado solo nativo y transporte D (B)', () => {
-        const c = card(mx('ncsc-gov-uk.mail.protection.outlook.com'), 'v=spf1 include:spf.protection.outlook.com -all',
-            'v=DMARC1;p=reject;adkim=s;aspf=s;rua=mailto:dmarc-rua@dmarc.service.gov.uk;', {
-                domain: 'ncsc.gov.uk',
+    it('organismo.example: suplantación perfecta, pero filtrado solo nativo y transporte D (B)', () => {
+        const c = card(mx('organismo-example.mail.protection.outlook.com'), 'v=spf1 include:spf.protection.outlook.com -all',
+            'v=DMARC1;p=reject;adkim=s;aspf=s;rua=mailto:dmarc-rua@organismo.example;', {
+                domain: 'organismo.example',
                 mtaSts: { record: 'v=STSv1; id=1', policy: { valid: false, validationReason: 'not_fetched' } },
-                tlsRpt: { record: 'v=TLSRPTv1;rua=mailto:tls-rua@mailcheck.service.ncsc.gov.uk', rua: ['mailto:tls-rua@mailcheck.service.ncsc.gov.uk'] }
+                tlsRpt: { record: 'v=TLSRPTv1;rua=mailto:tls-rua@organismo.example', rua: ['mailto:tls-rua@organismo.example'] }
             }, { spfLookups: 1, dkimRecords: { records: [
                 { selector: 'selector1', record: `v=DKIM1; k=rsa; p=${RSA_2048}` },
                 { selector: 'selector2', record: `v=DKIM1; k=rsa; p=${RSA_2048}` }
@@ -1384,11 +1384,11 @@ describe('v5: calibración con dominios medidos', () => {
         expect(c.transport.grade).toBe('D');
     });
 
-    it('salesforce.com: reject, Proofpoint en el MX y solo DNSSEC en transporte (A)', () => {
+    it('crm.example: reject, Proofpoint en el MX y solo DNSSEC en transporte (A)', () => {
         const c = card(mx('mxa-00177002.gslb.pphosted.com', 'mxb-00177002.gslb.pphosted.com'),
-            'v=spf1 include:_spf.google.com include:_spf.salesforce.com exists:%{i}._spf.corp.salesforce.com ~all',
+            'v=spf1 include:_spf.google.com include:_spf.salesforce.com exists:%{i}._spf.corp.crm.example ~all',
             'v=DMARC1;p=reject;fo=1:d:s;pct=100;rua=mailto:dmarc_agg@vali.email,mailto:0e5a5c34@inbox.ondmarc.com;ruf=mailto:0e5a5c34@inbox.ondmarc.com', {
-                domain: 'salesforce.com',
+                domain: 'crm.example',
                 dnssec: { signed: true, hasDnskey: true, ad: true, validationKnown: true }
             }, { spfLookups: 4, dkimRecords: { records: [
                 { selector: 's1', record: `v=DKIM1; k=rsa; p=${RSA_1024}` },
@@ -1714,15 +1714,15 @@ describe('reclassifyMailHosting (nombres de Certificate Transparency, v5.2)', ()
 describe('higiene SPF y conflicto de SRV autodiscover', () => {
     it('collectSpfDuplicateIncludes detecta includes repetidos en el árbol y calcula lookups desperdiciados', () => {
         const tree = {
-            domain: 'zepo.app',
+            domain: 'acme.app',
             lookups: 4,
             children: [
                 { type: 'include', target: 'amazonses.com', tree: { domain: 'amazonses.com', lookups: 0, children: [] } },
                 {
                     type: 'include',
-                    target: 'zepo.one',
+                    target: 'acme.one',
                     tree: {
-                        domain: 'zepo.one',
+                        domain: 'acme.one',
                         lookups: 1,
                         children: [
                             { type: 'include', target: 'amazonses.com', tree: { domain: 'amazonses.com', lookups: 0, children: [] } }
@@ -1735,7 +1735,7 @@ describe('higiene SPF y conflicto de SRV autodiscover', () => {
         expect(collectSpfDuplicateIncludes(null)).toEqual({ targets: [], wastedLookups: 0 });
 
         const scoreCard = calculateScoreAndFindings({
-            ...analyze([{ priority: 1, host: 'aspmx.l.google.com' }], 'v=spf1 include:amazonses.com include:zepo.one ~all', 'v=DMARC1; p=quarantine', { domain: 'zepo.app' }),
+            ...analyze([{ priority: 1, host: 'aspmx.l.google.com' }], 'v=spf1 include:amazonses.com include:acme.one ~all', 'v=DMARC1; p=quarantine', { domain: 'acme.app' }),
             spfLookups: 4,
             spfTree: tree
         });
@@ -1746,7 +1746,7 @@ describe('higiene SPF y conflicto de SRV autodiscover', () => {
 
         // Cerca del límite de 10 lookups sube a warning.
         const nearLimit = calculateScoreAndFindings({
-            ...analyze([{ priority: 1, host: 'aspmx.l.google.com' }], 'v=spf1 include:amazonses.com include:zepo.one ~all', 'v=DMARC1; p=quarantine', { domain: 'zepo.app' }),
+            ...analyze([{ priority: 1, host: 'aspmx.l.google.com' }], 'v=spf1 include:amazonses.com include:acme.one ~all', 'v=DMARC1; p=quarantine', { domain: 'acme.app' }),
             spfLookups: 9,
             spfTree: tree
         });
@@ -1772,20 +1772,20 @@ describe('higiene SPF y conflicto de SRV autodiscover', () => {
     });
 
     it('identifySPFService marca includes desconocidos que comparten marca con el dominio auditado', () => {
-        expect(identifySPFService('zepo.one', 'zepo.app')).toMatchObject({ name: 'zepo.one', is_unknown: true, sameBrand: true });
-        expect(identifySPFService('tercero.io', 'zepo.app').sameBrand).toBeUndefined();
+        expect(identifySPFService('acme.one', 'acme.app')).toMatchObject({ name: 'acme.one', is_unknown: true, sameBrand: true });
+        expect(identifySPFService('tercero.io', 'acme.app').sameBrand).toBeUndefined();
     });
 
     it('detectAutodiscoverSrvConflict avisa si SRV apunta a un tercero ajeno a M365/Google y no avisa con destinos válidos o propios', () => {
-        const m365Result = { domain: 'eurofragance.com', mailHosting: { kind: 'cloud', platform: 'm365' } };
+        const m365Result = { domain: 'perfumes.example', mailHosting: { kind: 'cloud', platform: 'm365' } };
         expect(detectAutodiscoverSrvConflict('cpanelemaildiscovery.cpanel.net', m365Result)).toEqual({ platform: 'm365', platformName: 'Microsoft 365' });
         expect(detectAutodiscoverSrvConflict('autodiscover.outlook.com', m365Result)).toBeNull();
-        expect(detectAutodiscoverSrvConflict('mail.eurofragance.com', m365Result)).toBeNull();
+        expect(detectAutodiscoverSrvConflict('mail.perfumes.example', m365Result)).toBeNull();
         expect(detectAutodiscoverSrvConflict('cpanelemaildiscovery.cpanel.net', { domain: 'acme.com', mailHosting: { kind: 'hybrid', platform: 'm365' } })).toBeNull();
 
         const sc = calculateScoreAndFindings({
             ...analyze([{ priority: 10, host: 'mxa.pphosted.com' }], 'v=spf1 include:spf.protection.outlook.com -all', 'v=DMARC1; p=reject', {
-                domain: 'eurofragance.com',
+                domain: 'perfumes.example',
                 mailHostingSignals: { autodiscover: { cname: 'autodiscover.outlook.com', ips: [], status: 'ok' } },
                 srvRecords: { autodiscover: [{ target: 'cpanelemaildiscovery.cpanel.net', port: 443 }] }
             }),

@@ -70,7 +70,7 @@ describe('panel de awareness', () => {
         // señal indirecta justo debajo: se contradecía a sí mismo.
         const badge = document.getElementById('awareness-badge').textContent;
         expect(badge).toContain('1');
-        expect(badge).toContain('indirectas');
+        expect(badge).toBe('1 señal indirecta');
         expect(badge).not.toContain('Sin evidencia');
     });
 
@@ -91,7 +91,7 @@ describe('panel de awareness', () => {
     });
 
     it('un sondeo incompleto no se presenta como "no se detectó nada"', () => {
-        // El error caro en preventa: dar por hecho que un dominio no usa nada cuando en
+        // El error caro: dar por hecho que un dominio no usa nada cuando en
         // realidad parte de las consultas DNS no llegaron a resolverse.
         renderAwarenessVendors({
             domain: 'acme.test', detectedVendors: [], indirectSignals: [],

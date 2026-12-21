@@ -422,7 +422,7 @@ describe('queryDNS (reintento ante SERVFAIL)', () => {
     afterEach(() => vi.restoreAllMocks());
 
     it('reintenta una vez y acierta si la zona se recupera', async () => {
-        // Comportamiento real medido en gruporamos.com: el SERVFAIL es transitorio y el
+        // Comportamiento real medido en una zona alojada en worldnic.com: el SERVFAIL es transitorio y el
         // subconjunto de consultas que falla cambia en cada pasada.
         let vuelta = 0;
         global.fetch = vi.fn(async () => {
@@ -450,7 +450,7 @@ describe('queryDNS (reintento ante SERVFAIL)', () => {
             return { ok: true, status: 200, json: async () => ({ Status: 2 }) };
         });
         await expect(queryDNS('rota.example', 'PTR')).rejects.toMatchObject({ code: 'servfail' });
-        expect(hosts).not.toContain('dns.quad9.net:5053');
+        expect(hosts).not.toContain('dns.quad9.net');
         expect(hosts).toEqual(['dns.google', 'cloudflare-dns.com', 'dns.google', 'cloudflare-dns.com']);
     });
 
@@ -849,7 +849,7 @@ describe('checkDMARCExternalAuth: la comparación es por dominio ORGANIZATIVO (R
 
 describe('reverseIpForDns', () => {
     it('invierte IPv4 por octetos', () => {
-        expect(reverseIpForDns('195.77.161.26')).toBe('26.161.77.195');
+        expect(reverseIpForDns('192.0.2.26')).toBe('26.2.0.192');
     });
 
     it('expande e invierte IPv6 por nibbles, incluida la abreviatura ::', () => {
@@ -907,23 +907,23 @@ describe('getIpIntel', () => {
 
     it('parsea el ASN, el prefijo, el país y el nombre de la organización', async () => {
         global.fetch = fetchMock((name) => {
-            if (name === '26.161.77.195.origin.asn.cymru.com') {
-                return { Status: 0, Answer: [{ type: 16, data: '"204748 | 195.77.160.0/23 | ES | ripencc | 1996-12-02"' }] };
+            if (name === '26.2.0.192.origin.asn.cymru.com') {
+                return { Status: 0, Answer: [{ type: 16, data: '"64500 | 192.0.2.0/24 | ES | ripencc | 1996-12-02"' }] };
             }
-            if (name === 'AS204748.asn.cymru.com') {
-                return { Status: 0, Answer: [{ type: 16, data: '"204748 | ES | ripencc | 2018-01-16 | AS_INDITEX - INDUSTRIA DE DISENO TEXTIL SOCIEDAD ANONIMA, ES"' }] };
+            if (name === 'AS64500.asn.cymru.com') {
+                return { Status: 0, Answer: [{ type: 16, data: '"64500 | ES | ripencc | 2018-01-16 | AS_GRUPOMODA - GRUPO MODA SOCIEDAD ANONIMA, ES"' }] };
             }
-            if (name === '26.161.77.195.in-addr.arpa') {
-                return { Status: 0, Answer: [{ type: 12, data: '26.red-195-77-161.customer.static.ccgg.telefonica.net.' }] };
+            if (name === '26.2.0.192.in-addr.arpa') {
+                return { Status: 0, Answer: [{ type: 12, data: '26.customer.static.isp.example.' }] };
             }
             return { Status: 3, Answer: [] };
         });
-        const r = await getIpIntel('195.77.161.26');
-        expect(r.asn).toBe('204748');
-        expect(r.prefix).toBe('195.77.160.0/23');
+        const r = await getIpIntel('192.0.2.26');
+        expect(r.asn).toBe('64500');
+        expect(r.prefix).toBe('192.0.2.0/24');
         expect(r.cc).toBe('ES');
-        expect(r.asName).toBe('AS_INDITEX - INDUSTRIA DE DISENO TEXTIL SOCIEDAD ANONIMA, ES');
-        expect(r.ptr).toBe('26.red-195-77-161.customer.static.ccgg.telefonica.net');
+        expect(r.asName).toBe('AS_GRUPOMODA - GRUPO MODA SOCIEDAD ANONIMA, ES');
+        expect(r.ptr).toBe('26.customer.static.isp.example');
     });
 
     it('degrada a null cuando Cymru no responde, sin inventar nada', async () => {

@@ -4,7 +4,7 @@ import { getLanguage, getLocale } from './lang.js';
 import { translations } from './i18n.js';
 import { escapeHtml } from './parsers.js';
 import { copyReportToDocs } from './docsExport.js';
-import { RISK_RANK } from './lookalike.js';
+import { RISK_RANK, ESTABLISHED_DOMAIN_YEARS } from './lookalike.js';
 import { NEW_DOMAIN_DAYS } from './rdap.js';
 
 import {
@@ -41,7 +41,8 @@ import {
     benchmarkText,
     dkimDetailsView,
     daneHostView,
-    mxNetworkView
+    mxNetworkView,
+    vendorNote
 } from './viewmodel.js';
 import { buildRemediation } from './remediation.js';
 
@@ -180,9 +181,9 @@ export function generateReportHTML() {
                     return `<span style="display: inline-block; background-color: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 4px; padding: 3px 8px; margin: 3px; font-size: 11px; color: #475569; font-family: sans-serif;"><strong>${escapeHtml(signal)}:</strong> ${escapeHtml(e.value)}</span>`;
                 }).join('');
                 
-                const notesHtml = v.notes ? `
+                const notesHtml = vendorNote(v, t) ? `
                     <div style="margin-top: 8px; font-size: 12px; color: #475569; border-top: 1px dashed #e2e8f0; padding-top: 6px; font-family: sans-serif;">
-                        <strong>${t.awareness_vendor_notes || 'Notes'}:</strong> ${escapeHtml(v.notes)}
+                        <strong>${t.awareness_vendor_notes || 'Notes'}:</strong> ${escapeHtml(vendorNote(v, t))}
                     </div>
                 ` : '';
 
@@ -245,7 +246,7 @@ export function generateReportHTML() {
         
         let generalNotesHtml = '';
         if (ar.notes && ar.notes.length > 0) {
-            const filteredNotes = ar.notes.filter(n => !n.includes('Microsoft Attack Simulation'));
+            const filteredNotes = [t.awareness_note_ct, t.awareness_note_direct];
             if (filteredNotes.length > 0) {
                 generalNotesHtml = `
                     <div style="margin-top: 15px; text-align: left;">
@@ -343,7 +344,7 @@ export function generateReportHTML() {
                         <th style="padding: 8px; border: 1px solid #e2e8f0; text-align: left;">${t.lookalike_col_age}</th>
                         <th style="padding: 8px; border: 1px solid #e2e8f0; text-align: left;">${t.lookalike_col_cert}</th>
                     </tr>${rows}</table>`
-                    + `<p style="font-family: sans-serif; font-size: 12px; color: #64748b; line-height: 1.5;">${escapeHtml(t.lookalike_risk_note.split('{days}').join(String(NEW_DOMAIN_DAYS)))}</p>`
+                    + `<p style="font-family: sans-serif; font-size: 12px; color: #64748b; line-height: 1.5;">${escapeHtml(t.lookalike_risk_note.split('{days}').join(String(NEW_DOMAIN_DAYS)).split('{years}').join(String(ESTABLISHED_DOMAIN_YEARS)))}</p>`
                 : `<p style="font-family: sans-serif; font-size: 13px; color: #64748b;">${escapeHtml(t.lookalike_none)}</p>`);
     }
 
@@ -602,7 +603,7 @@ export function generateReportHTML() {
         for (const v of currentResult.txtVerifications) {
             advDnsHtml += `<tr>
                 <td style="padding: 8px; border: 1px solid #e2e8f0; font-weight: bold;">${escapeHtml(v.name)}</td>
-                <td style="padding: 8px; border: 1px solid #e2e8f0; color: ${['seg', 'ices'].includes(v.category) ? '#8b5cf6' : '#64748b'}; text-transform: uppercase; font-size: 11px;">${escapeHtml(v.category)}</td>
+                <td style="padding: 8px; border: 1px solid #e2e8f0; color: ${['seg', 'ices'].includes(v.category) ? '#8b5cf6' : '#64748b'}; text-transform: uppercase; font-size: 11px;">${escapeHtml(t.category_defaults[v.category] || v.category)}</td>
                 <td style="padding: 8px; border: 1px solid #e2e8f0; font-family: monospace; word-break: break-all;">${escapeHtml(v.record)}</td>
             </tr>`;
         }

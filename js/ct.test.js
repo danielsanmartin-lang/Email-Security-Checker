@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { getCtNames, getCertIssuances, clearCtCache } from './ct.js';
+import { saveSettings, DEFAULT_SETTINGS, APP_SERVICE_URL } from './settings.js';
+
+// Las fuentes directas se prueban con el servicio propio apagado; con él, al final.
+const reset = (service = false) => {
+    clearCtCache();
+    saveSettings({ ...DEFAULT_SETTINGS, lookupIdentityRealm: service });
+};
 
 // Respuestas JSON por fuente. `crt` y `spotter` son funciones (url) → cuerpo, o lanzan.
 function ctFetch({ crt, spotter }) {
@@ -15,7 +22,7 @@ function ctFetch({ crt, spotter }) {
 const calls = (host) => global.fetch.mock.calls.filter(([u]) => String(u).includes(host)).length;
 
 describe('getCtNames', () => {
-    beforeEach(() => clearCtCache());
+    beforeEach(() => reset());
     afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
     it('usa crt.sh, solo certificados vigentes y sin duplicados', async () => {
@@ -98,7 +105,7 @@ describe('getCtNames', () => {
 });
 
 describe('getCertIssuances', () => {
-    beforeEach(() => clearCtCache());
+    beforeEach(() => reset());
     afterEach(() => vi.restoreAllMocks());
 
     const NOW = Date.parse('2026-10-19T00:00:00Z');
@@ -169,7 +176,7 @@ describe('getCertIssuances', () => {
 });
 
 describe('certificados de los dominios parecidos', () => {
-    beforeEach(() => clearCtCache());
+    beforeEach(() => reset());
     afterEach(() => vi.restoreAllMocks());
     const NOW = Date.parse('2026-10-19T00:00:00Z');
 
@@ -217,5 +224,64 @@ describe('certificados de los dominios parecidos', () => {
         await expect(checkLookalikeCerts({ found: [{ domain: 'a.com', kind: 'mx', cert: { status: 'checking' } }] }, { signal: ctrl.signal }))
             .rejects.toMatchObject({ code: 'aborted' });
         expect(global.fetch).not.toHaveBeenCalled();
+    });
+});
+
+describe('servicio propio de la app', () => {
+    beforeEach(() => reset(true));
+    afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+
+    const withService = (service, direct = {}) => {
+        const directFetch = ctFetch({ crt: () => { throw new Error('no debería usarse'); }, spotter: () => { throw new Error('no debería usarse'); }, ...direct });
+        global.fetch = vi.fn(async (url, init) => {
+            if (!String(url).startsWith(APP_SERVICE_URL)) return directFetch(url, init);
+            const body = await service(String(url));
+            return typeof body === 'number' ? { ok: false, status: body } : { ok: true, status: 200, json: async () => body };
+        });
+    };
+
+    it('si responde con nombres, no se toca ninguna fuente directa', async () => {
+        withService(() => ({ names: ['Mail.acme.com'] }));
+        expect(await getCtNames('acme.com')).toEqual(['mail.acme.com']);
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        expect(String(global.fetch.mock.calls[0][0])).toBe(`${APP_SERVICE_URL}/ct?domain=acme.com`);
+    });
+
+    it('si falla, consulta directamente y no insiste con el servicio un rato', async () => {
+        withService(() => 404, { crt: () => [{ name_value: 'a.acme.com' }] });
+        expect(await getCtNames('acme.com')).toEqual(['a.acme.com']);
+        await getCtNames('otra.com');
+        expect(calls(APP_SERVICE_URL)).toBe(1);
+        expect(calls('crt.sh')).toBe(2);
+    });
+
+    it('si viene vacío, lo contrasta con las fuentes directas', async () => {
+        withService(() => ({ names: [] }), { crt: () => [{ name_value: 'a.acme.com' }] });
+        expect(await getCtNames('acme.com')).toEqual(['a.acme.com']);
+    });
+
+    it('si tarda, las directas entran en paralelo; vacías, se espera al servicio', async () => {
+        vi.useFakeTimers();
+        let soltar;
+        withService(() => new Promise(r => { soltar = r; }), { crt: () => [], spotter: () => [] });
+        const p = getCtNames('acme.com');
+        await vi.advanceTimersByTimeAsync(3900);
+        expect(calls('crt.sh')).toBe(0);
+        await vi.advanceTimersByTimeAsync(200);
+        expect(calls('crt.sh')).toBe(1);
+        soltar({ names: ['tarde.acme.com'] });
+        expect(await p).toEqual(['tarde.acme.com']);
+    });
+
+    it('certificados de un nombre: usa su historial, y cae a crt.sh si falla', async () => {
+        const certs = [{ notBefore: '2026-10-01T00:00:00', notAfter: '2026-12-30T00:00:00', issuer: 'X' }, { notBefore: '2025-01-01T00:00:00', notAfter: '2025-03-30T00:00:00', issuer: 'X' }];
+        withService(() => ({ certs, firstSeen: '2019-03-01T00:00:00' }));
+        const now = Date.parse('2026-10-19T00:00:00Z');
+        expect(await getCertIssuances('acrne.com', { now })).toEqual({ certs: [{ notBefore: '2026-10-01T00:00:00', issuer: 'X' }], firstSeen: '2019-03-01T00:00:00' });
+        expect(String(global.fetch.mock.calls[0][0])).toContain('&exact=1');
+
+        clearCtCache();
+        withService(() => 502, { crt: () => [{ not_before: '2026-10-01T00:00:00', issuer_name: 'O=Y' }] });
+        expect((await getCertIssuances('acrne.com', { now })).certs).toEqual([{ notBefore: '2026-10-01T00:00:00', issuer: 'Y' }]);
     });
 });

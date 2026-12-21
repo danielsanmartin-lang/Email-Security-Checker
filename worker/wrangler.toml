@@ -1,8 +1,10 @@
-# Cloudflare Worker que hace de puente hacia el servicio público de Microsoft que dice
-# cómo inicia sesión un dominio en Microsoft 365 (ver realm.js).
+# Cloudflare Worker de la app: cómo inicia sesión un dominio en Microsoft 365 (/realm) y
+# qué certificados públicos tiene (/ct). Ver realm.js.
 #
-# Despliegue:  npx wrangler deploy --config worker/wrangler.toml
-# La app lo usa en https://esc-realm.<subdominio>.workers.dev/realm?domain=…
+# Despliegue:  npm run deploy:worker
+# Opcional, una clave de Certspotter (https://sslmate.com/account/api_keys) para que /ct no
+# dependa solo de crt.sh. Se guarda como secreto, nunca en este fichero:
+#   npx wrangler@4 secret put CERTSPOTTER_KEY --config worker/wrangler.toml
 name = "esc-realm"
 main = "realm.js"
 compatibility_date = "2026-12-01"
@@ -12,3 +14,14 @@ preview_urls = false
 # Sin logs persistentes: el Worker no guarda qué dominios se consultan.
 [observability]
 enabled = false
+
+# Tope por IP. Un análisis hace como mucho 5 peticiones (1 a /realm y 4 a /ct); 40 por
+# minuto dejan sitio a varios seguidos o a una oficina con la misma IP. Es aproximado y va
+# por centro de datos de Cloudflare.
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "5701"
+
+  [ratelimits.simple]
+  limit = 40
+  period = 60

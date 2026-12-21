@@ -6,7 +6,7 @@
  * El resto del analizador deduce el "proveedor de correo" del registro MX. Pero el MX
  * responde a quién FILTRA el correo entrante, que es otra pregunta. Cuando hay un SEG
  * delante (Proofpoint, Mimecast, Hornetsecurity, IronPort), el MX tapa por completo lo
- * que hay detrás: telefonica.es y mercadona.es tienen ambos un gateway en el MX, y sin
+ * que hay detrás: operadora.example y tiendas.example tienen ambos un gateway en el MX, y sin
  * embargo una tiene los buzones en Microsoft 365 y la otra en su propio centro de datos.
  *
  * Este módulo cubre ese segundo eje —la PLATAFORMA DE BUZÓN— y lo mantiene separado del
@@ -32,15 +32,15 @@
  *
  * 1. Sondear `<dominio-con-guiones>.mail.protection.outlook.com` para "detectar el tenant"
  *    de Microsoft 365. Es un FALSO POSITIVO SISTEMÁTICO: medido en vivo, devuelve NOERROR
- *    para glovoapp-com y wallapop-com, que son Google Workspace puro, y también para
- *    mercadona-es, csic-es y ugr-es. Solo un dominio inventado da NXDOMAIN. No prueba nada.
+ *    para reparto-example y segundamano-example, que son Google Workspace puro, y también para
+ *    tiendas-example, centro-example y universidad-example. Solo un dominio inventado da NXDOMAIN. No prueba nada.
  *
  * 2. Leer la AUSENCIA de `autodiscover` como indicio de on-premise. Es un protocolo de
  *    Microsoft: los dominios de Google Workspace no lo publican nunca. La ausencia no es
  *    evidencia en ninguna de las dos direcciones.
  *
  * 3. Leer los literales `ip4:` del SPF como indicio de buzones locales. Hablan del relé de
- *    SALIDA, que es otro eje. telefonica.es publica 17 rangos propios y tiene los buzones
+ *    SALIDA, que es otro eje. operadora.example publica 17 rangos propios y tiene los buzones
  *    en Microsoft 365.
  * ---------------------------------------------------------------------------
  */
@@ -74,7 +74,7 @@ function noisyOr(weights) {
  * ¿El nombre de una organización de ASN corresponde al dominio auditado?
  *
  * No sirve `isSameBrand` de analyzer.js: aquella compara etiquetas de DOMINIO, y el nombre
- * de un ASN no es un dominio sino texto libre ("AS_INDITEX - INDUSTRIA DE DISENO TEXTIL
+ * de un ASN no es un dominio sino texto libre ("AS_GRUPOMODA - GRUPO MODA
  * SOCIEDAD ANONIMA, ES"). Se normaliza a alfanuméricos y se busca la etiqueta de marca
  * dentro, con el mismo mínimo de 4 caracteres que usa isSameBrand para no emparejar por
  * casualidad etiquetas cortas.
@@ -190,7 +190,7 @@ export function classifyMailHosting(signals = {}) {
         platform = platformHit.platform;
         push(cloud, 'autodiscover_cloud', adCname);
     } else if (adCname && sameRoot(adCname, domain)) {
-        // El CNAME apunta dentro del propio dominio: correo.congreso.es, phpnodes…csic.es.
+        // El CNAME apunta dentro del propio dominio: correo.institucion.example, phpnodes…centro.example.
         // Señal robusta y que no depende de ningún tercero.
         push(own, 'autodiscover_own_domain', adCname);
     }

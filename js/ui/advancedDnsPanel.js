@@ -72,7 +72,6 @@ export function renderAdvancedDNS(result, lang, t) {
         out += html`<div class="advanced-dns-section__body"><p class="no-data" style="font-size:13px;">${t.adv_mta_sts_desc}</p></div>`;
     }
     out += '</div>';
-    out += '</div>';
 
     // === TLS-RPT ===
     out += '<div class="advanced-dns-section">';
@@ -256,7 +255,7 @@ export function renderAdvancedDNS(result, lang, t) {
             for (const v of otherTxt) {
                 out += html`<div class="txt-verification-item">
                     <div class="txt-verification-item__name">${v.name}</div>
-                    <div class="txt-verification-item__category">${v.category}</div>
+                    <div class="txt-verification-item__category">${t.category_defaults[v.category] || v.category}</div>
                     <div class="txt-verification-item__record">${v.record}</div>
                 </div>`;
             }

@@ -3,8 +3,8 @@
 // (aparece en los informes) y detectar firmas obsoletas sin leer el diff.
 // Súbelos al añadir o corregir firmas. El test de esquema (knowledge.test.js)
 // valida la forma de cada entrada y la ausencia de duplicados.
-export const KB_VERSION = '3.5.0';
-export const KB_UPDATED_AT = '2026-12-14';
+export const KB_VERSION = '3.6.0';
+export const KB_UPDATED_AT = '2026-12-21';
 
 export const KB = {
     version: KB_VERSION,
@@ -32,7 +32,7 @@ export const KB = {
         { pattern: 'ironport', name: 'Cisco Email Security (IronPort)', type: 'seg', matchType: 'hostname_prefix' },
         { pattern: 'trendmicro.com', name: 'Trend Micro Email Security', type: 'seg' },
         { pattern: 'in.trendmicro.com', name: 'Trend Micro Email Security', type: 'seg' },
-        // Regiones de TMES fuera de .com (iberdrola.es → *.in.tmes.trendmicro.eu)
+        // Regiones de TMES fuera de .com (energetica.example → *.in.tmes.trendmicro.eu)
         { pattern: 'tmes.trendmicro.', name: 'Trend Micro Email Security', type: 'seg' },
         { pattern: 'sophos.com', name: 'Sophos Email', type: 'seg' },
         { pattern: 'fireeye.com', name: 'FireEye Email Security', type: 'seg' },
@@ -518,11 +518,11 @@ export const KB = {
         unknown: '#9ca3af'
     },
     // Listas RBL/DNSBL consultadas vía DoH. Revisar vigencia periódicamente.
-    // NOTA: dnsbl.sorbs.net se retiró (SORBS cerró en 2024).
+    // NOTA: dnsbl.sorbs.net se retiró (SORBS cerró en 2024) y b.barracudacentral.org también:
+    // no está claro que sus condiciones permitan consultarla sin registrarse.
     rbl_lists: [
         'bl.spamcop.net',
-        'dnsbl.dronebl.org',
-        'b.barracudacentral.org'
+        'dnsbl.dronebl.org'
     ]
 };
 

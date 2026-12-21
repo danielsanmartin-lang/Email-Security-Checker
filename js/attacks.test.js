@@ -104,7 +104,7 @@ describe('assessLikelyAttacks', () => {
         r.lookalikeResult = {
             checked: 5, unresolved: 0,
             found: [
-                { domain: 'acme-sa.com', kind: 'mx', technique: 'addition', mx: ['mx.acme-sa.com'], spf: null, age: { status: 'new', days: 5 } },
+                { domain: 'acme-sa.com', kind: 'mx', technique: 'addition', mx: ['mx.acme-sa.com'], spf: 'v=spf1 a -all', age: { status: 'new', days: 5 } },
                 { domain: 'acrne.com', kind: 'mx', technique: 'homoglyph', mx: ['mx.acrne.com'], spf: 'v=spf1 a -all', age: { status: 'checking' } }
             ]
         };

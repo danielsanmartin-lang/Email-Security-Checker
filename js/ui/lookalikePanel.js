@@ -18,7 +18,7 @@ import { translations } from '../i18n.js';
 import { getLanguage, getLocale } from '../lang.js';
 import { LOOKALIKE_CERT_MAX } from '../ct.js';
 import { NEW_DOMAIN_DAYS } from '../rdap.js';
-import { RISK_RANK } from '../lookalike.js';
+import { RISK_RANK, ESTABLISHED_DOMAIN_YEARS } from '../lookalike.js';
 import { lookalikeAgeView, lookalikeCertView, lookalikeRiskView, lookalikeAlerts, countText } from '../viewmodel.js';
 
 const AUDIT_ICON_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
@@ -69,6 +69,11 @@ export function renderLookalikes(lookalike) {
         return html`<button type="button" class="audit-inline-btn" data-audit-domain="${dom}" title="${label}" aria-label="${label}">${raw(AUDIT_ICON_SVG)}</button>`;
     };
 
+    // Solo donde la app no lo ha visto ya por su cuenta.
+    const ownBtn = (f) => (f.kind === 'mx'
+        ? html`<button type="button" class="copy-inline-btn lookalike-own-btn" data-own-lookalike="${f.domain}" aria-label="${(f.markedOwn ? t.lookalike_unmark_own_label : t.lookalike_mark_own_label).split('{domain}').join(f.domain)}">${f.markedOwn ? t.lookalike_unmark_own : t.lookalike_mark_own}</button>`
+        : raw(''));
+
     const row = (f) => {
         const mx = f.mx.length
             ? html`${breakableHost(f.mx[0])}${f.mx.length > 1 ? ` (+${f.mx.length - 1})` : ''}`
@@ -78,14 +83,15 @@ export function renderLookalikes(lookalike) {
         const riskView = risk.get(f);
         return html`<tr>
             <td class="lookalike-domain lookalike-domain--short">${f.domain}${auditBtn(f.domain)}</td>
-            <td>${t[`lookalike_technique_${f.technique}`] || f.technique}</td>
-            <td class="lookalike-mx">${mx}</td>
+            <td data-label="${t.lookalike_col_technique}">${t[`lookalike_technique_${f.technique}`] || f.technique}</td>
+            <td class="lookalike-mx" data-label="${t.lookalike_col_mx}">${mx}</td>
             <td class="lookalike-risk">
                 <span class="tag tag--${raw(riskView.tone)} lookalike-kind">${riskView.text}</span>
                 ${riskView.reasons.length ? html`<span class="lookalike-reasons">${riskView.reasons.join(' · ')}</span>` : raw('')}
+                ${ownBtn(f)}
             </td>
-            <td>${viewHtml(ageView)}</td>
-            <td>${viewHtml(certView)}</td>
+            <td data-label="${t.lookalike_col_age}">${viewHtml(ageView)}</td>
+            <td data-label="${t.lookalike_col_cert}">${viewHtml(certView)}</td>
         </tr>`;
     };
     const certNote = lookalike.found.some(f => f.cert)
@@ -96,7 +102,7 @@ export function renderLookalikes(lookalike) {
         : raw('');
     // Por qué importa un parecido de riesgo alto, encima de la tabla para que no se pierda.
     const alertsHtml = html`${lookalikeAlerts(lookalike.found, t, locale).map(a => html`<div class="lookalike-alert" role="note"><strong>⚠ ${a.title}</strong> ${a.text}</div>`)}`;
-    const riskNote = html`<p class="lookalike-note">${t.lookalike_risk_note.split('{days}').join(String(NEW_DOMAIN_DAYS))}</p>`;
+    const riskNote = html`<p class="lookalike-note">${t.lookalike_risk_note.split('{days}').join(String(NEW_DOMAIN_DAYS)).split('{years}').join(String(ESTABLISHED_DOMAIN_YEARS))}</p>`;
 
     // Los registrados sin MX hoy no reciben correo, y suelen ser la mayoría: en una tabla
     // con los que sí lo reciben la alargaban hasta esconderlos. Se pliegan aparte, con solo
@@ -130,7 +136,7 @@ export function renderLookalikes(lookalike) {
     body.innerHTML = html`${intro}
         ${alertsHtml}
         <div class="lookalike-table-wrap">
-            <table class="lookalike-table">
+            <table class="lookalike-table lookalike-table--cards">
                 <thead><tr>
                     <th>${t.lookalike_col_domain}</th>
                     <th>${t.lookalike_col_technique}</th>

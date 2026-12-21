@@ -4,7 +4,9 @@
 // del correo (owa., webmail.… en un certificado), los subdominios con correo y los
 // dominios parecidos (¿alguien ha sacado un certificado para él hace poco?).
 //
-// Dos fuentes públicas con CORS:
+// Primero se pregunta al servicio propio de la app (worker/realm.js, /ct), que tiene caché
+// compartida y puede esperar más a las fuentes. Si está apagado en Ajustes, falla, viene
+// vacío o tarda, el navegador consulta directamente dos fuentes públicas con CORS:
 //   · crt.sh, la primaria. Inestable: devuelve 502 a menudo y es lenta con dominios
 //     grandes.
 //   · Certspotter (SSLMate), de respaldo. Sin clave admite muy pocas consultas por hora,
@@ -13,6 +15,7 @@
 // Las consultas viajan a esos terceros con el dominio como parámetro: no tocan ningún
 // servidor del dominio auditado.
 import { timeoutSignal, abortError, withSignal } from './utils.js';
+import { getSettings, APP_SERVICE_URL } from './settings.js';
 
 const CT_TIMEOUT = 10000;
 // Si crt.sh no ha contestado en este tiempo, se pregunta también a Certspotter y gana la
@@ -35,10 +38,24 @@ function _markCrtShDown() {
     _crtShDownUntil = Date.now() + CRTSH_COOLDOWN;
 }
 
-async function _fetchJson(url, signal) {
+// Lo mismo con el servicio propio: si falla una vez, un rato sin él.
+let _serviceDownUntil = 0;
+const serviceUp = () => getSettings().lookupIdentityRealm && Date.now() >= _serviceDownUntil;
+
+async function _fetchService(domain, exact, signal) {
+    try {
+        return await _fetchJson(`${APP_SERVICE_URL}/ct?domain=${encodeURIComponent(domain)}${exact ? '&exact=1' : ''}`, signal,
+            { credentials: 'omit', referrerPolicy: 'no-referrer' });
+    } catch (e) {
+        if (!(signal && signal.aborted)) _serviceDownUntil = Date.now() + CRTSH_COOLDOWN;
+        throw e;
+    }
+}
+
+async function _fetchJson(url, signal, init = {}) {
     const timeout = timeoutSignal(CT_TIMEOUT, signal);
     try {
-        const res = await fetch(url, { signal: timeout.signal });
+        const res = await fetch(url, { ...init, signal: timeout.signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return await res.json();
     } finally {
@@ -74,11 +91,37 @@ async function _certspotterNames(domain) {
 }
 
 /**
+ * El servicio propio primero; las fuentes directas si falla, viene vacío o tarda más de
+ * CT_HEDGE_DELAY. Gana la primera respuesta con nombres. Nunca rechaza.
+ */
+function _queryCtNames(domain) {
+    if (!serviceUp()) return _queryDirectNames(domain);
+    return new Promise((resolve) => {
+        let direct = null;
+        const goDirect = () => {
+            clearTimeout(timer);
+            if (!direct) direct = _queryDirectNames(domain).then((names) => { if (names.length || serviceDone) resolve(names); return names; });
+            return direct;
+        };
+        let serviceDone = false;
+        const timer = setTimeout(goDirect, CT_HEDGE_DELAY);
+        _fetchService(domain, false)
+            .then((body) => (Array.isArray(body.names) ? body.names.map(cleanName) : []), () => [])
+            .then((names) => {
+                serviceDone = true;
+                if (!names.length) return goDirect().then(resolve);
+                clearTimeout(timer);
+                return resolve(names);
+            });
+    });
+}
+
+/**
  * crt.sh primero; Certspotter si crt.sh falla, devuelve vacío o tarda más de
  * CT_HEDGE_DELAY. Gana la primera respuesta con nombres; si ambas fallan o vienen vacías,
  * []. Nunca rechaza.
  */
-function _queryCtNames(domain) {
+function _queryDirectNames(domain) {
     return new Promise((resolve) => {
         let done = false;
         let pending = 0;
@@ -143,11 +186,12 @@ export function getCtNames(domain, { signal } = {}) {
     return withSignal(pending, signal);
 }
 
-/** Vacía la caché de nombres y olvida si crt.sh estaba caído (tests y refresco forzado). */
+/** Vacía la caché de nombres y olvida qué fuentes estaban caídas (tests y refresco forzado). */
 export function clearCtCache() {
     _namesCache.clear();
     _namesInflight.clear();
     _crtShDownUntil = 0;
+    _serviceDownUntil = 0;
 }
 
 // "C=US, O=Let's Encrypt, CN=R11" → "Let's Encrypt"
@@ -170,7 +214,7 @@ function _issuerOrg(issuerName) {
  * registro del TLD no publica la fecha de alta (RDAP). Solo crt.sh guarda el historial;
  * con Certspotter queda en null.
  *
- * crt.sh primero y Certspotter si falla. Rechaza si fallan las dos (el llamante lo
+ * El servicio propio primero, luego crt.sh y luego Certspotter. Rechaza si fallan todas (el llamante lo
  * muestra como "no comprobado", que no es lo mismo que "sin certificados").
  *
  * @returns {Promise<{ certs: Array<{ notBefore: string, issuer: string|null }>, firstSeen: string|null }>}
@@ -181,7 +225,19 @@ export async function getCertIssuances(domain, { signal, now = Date.now() } = {}
     const name = cleanName(domain);
     let all = null;
     let withHistory = false;
-    if (crtShUp()) {
+    let firstSeen = null;
+    if (serviceUp()) {
+        try {
+            const body = await _fetchService(name, true, signal);
+            if (Array.isArray(body.certs)) {
+                all = body.certs;
+                firstSeen = body.firstSeen || null;
+            }
+        } catch {
+            if (signal && signal.aborted) throw abortError();
+        }
+    }
+    if (!all && crtShUp()) {
         try {
             const json = await _fetchJson(`https://crt.sh/?q=${encodeURIComponent(name)}&output=json&deduplicate=Y`, signal);
             all = json.map(e => ({ notBefore: e.not_before, notAfter: e.not_after, issuer: _issuerOrg(e.issuer_name) }));
@@ -196,9 +252,9 @@ export async function getCertIssuances(domain, { signal, now = Date.now() } = {}
         all = json.map(e => ({ notBefore: e.not_before, notAfter: e.not_after, issuer: (e.issuer && (e.issuer.friendly_name || _issuerOrg(e.issuer.name))) || null }));
     }
     const dated = all.filter(c => c.notBefore && !Number.isNaN(Date.parse(c.notBefore)));
-    const firstSeen = withHistory && dated.length
-        ? dated.reduce((a, b) => (Date.parse(b.notBefore) < Date.parse(a.notBefore) ? b : a)).notBefore
-        : null;
+    if (withHistory && dated.length) {
+        firstSeen = dated.reduce((a, b) => (Date.parse(b.notBefore) < Date.parse(a.notBefore) ? b : a)).notBefore;
+    }
     const certs = dated
         .filter(c => !c.notAfter || Number.isNaN(Date.parse(c.notAfter)) || Date.parse(c.notAfter) > now)
         .sort((a, b) => Date.parse(b.notBefore) - Date.parse(a.notBefore))

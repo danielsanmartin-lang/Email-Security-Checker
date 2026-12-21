@@ -22,7 +22,9 @@ import { isAbortError } from './utils.js';
 // ---------------------------------------------------------------------------
 // 1. DICCIONARIO DE FINGERPRINTS
 //    Cada vendor con detectableViaDns === false se documenta pero no se matchea.
-//    Fuentes verificadas a junio 2026. Re-validar contra doc oficial en producción.
+//    Revisión de diciembre de 2026: se comprobó en DNS que los dominios de cada firma siguen
+//    existiendo y siendo del vendor. Donde el vendor solo da sus IPs y dominios de envío a
+//    sus clientes, la firma se queda con lo público y lo dice en `notes`.
 // ---------------------------------------------------------------------------
 export const AWARENESS_FINGERPRINTS = {
     knowbe4: {
@@ -57,7 +59,7 @@ export const AWARENESS_FINGERPRINTS = {
         displayName: 'Proofpoint Security Awareness (ex-Wombat)',
         detectableViaDns: true,
         spfIncludes: [],           // No publica include universal; usa safelisting de IPs
-        spfIps: [],                // verificar_runtime: IPs en su guía de safelisting
+        spfIps: [],                // las IPs solo están en su guía para clientes
         dkimSigningDomains: ['securityeducation.com'],
         dkimSelectors: ['pp1', 'pphosted', 'proofpoint'],          // selectores Proofpoint comunes
         infraDomains: ['securityeducation.com', 'ws01-securityeducation.com', 'proofpoint.com'],
@@ -108,7 +110,7 @@ export const AWARENESS_FINGERPRINTS = {
     mimecastAwareness: {
         displayName: 'Mimecast Awareness Training',
         detectableViaDns: true,
-        spfIncludes: [],           // verificar_runtime
+        spfIncludes: [],           // sin include propio del módulo de awareness
         spfIps: [],
         dkimSigningDomains: ['mimecast.com'],
         dkimSelectors: ['mimecast20190707', 'mimecast20210101', 'mimecast20230101', 'mimecast-key1'],
@@ -136,14 +138,14 @@ export const AWARENESS_FINGERPRINTS = {
         detectableViaDns: true,
         spfIncludes: [],
         spfIps: [],
-        dkimSigningDomains: ['sophosmail.com'],
+        dkimSigningDomains: [],
         dkimSelectors: ['sophos', 'sophosmail'],                   // selectores Sophos comunes
-        infraDomains: ['phish.sophos.com', 'sophosmail.com'],      // verificar_runtime
+        infraDomains: [],          // phish.sophos.com y sophosmail.com ya no existen en DNS
         assetDomains: [],
         relatedGatewaySpf: [],
         mxHint: 'sophos.com',
         dmarcRuaHint: null,
-        crtPatterns: ['phish.sophos.com'],
+        crtPatterns: [],
         txtPatterns: ['sophos-domain-verification'],
         cnameSubdomains: ['phish', 'training'],
         weights: {
@@ -154,7 +156,7 @@ export const AWARENESS_FINGERPRINTS = {
             txtVerify: 0.85,
             cname: 0.95,
         },
-        notes: 'verificar_runtime: confirmar dominios de envío en doc de safelisting Sophos.',
+        notes: 'Sophos solo muestra sus dominios e IPs de envío dentro de Sophos Central: sin firma pública de infraestructura.',
     },
 
     hoxhunt: {
@@ -191,7 +193,7 @@ export const AWARENESS_FINGERPRINTS = {
         spfIps: [],
         dkimSigningDomains: [],
         dkimSelectors: [],
-        infraDomains: ['infosecinstitute.com', 'infoseciq.com'],   // verificar_runtime
+        infraDomains: ['infosecinstitute.com', 'infoseciq.com'],
         assetDomains: [],
         relatedGatewaySpf: [],
         mxHint: null,
@@ -204,14 +206,14 @@ export const AWARENESS_FINGERPRINTS = {
             crt: 0.4,
             cname: 0.9,
         },
-        notes: 'verificar_runtime: completar con la doc de allowlisting de Infosec IQ.',
+        notes: 'Sin lista pública de IPs ni dominios de envío: solo se reconocen los dominios del fabricante.',
     },
 
     barracudaAwareness: {
         displayName: 'Barracuda Security Awareness Training (PhishLine)',
         detectableViaDns: true,
-        spfIncludes: ['_spf.phishline.com'],                       // verificar_runtime
-        spfIps: [],
+        spfIncludes: ['phishline.com'],                            // _spf.phishline.com ya no existe
+        spfIps: ['3.145.232.16/28'],                               // guía de allow list de Barracuda
         dkimSigningDomains: ['phishline.com'],
         dkimSelectors: ['phishline', 'barracuda'],
         infraDomains: ['phishline.com', 'barracudanetworks.com'],
@@ -231,7 +233,7 @@ export const AWARENESS_FINGERPRINTS = {
             txtVerify: 0.85,
             cname: 0.95,
         },
-        notes: 'verificar_runtime: confirmar include SPF y selectores DKIM en safelisting Barracuda.',
+        notes: 'Barracuda recomienda autorizar su rango de IPs, no un include SPF.',
     },
 
     proofpointThreatSim: {
@@ -504,16 +506,16 @@ export const AWARENESS_FINGERPRINTS = {
     riotMantra: {
         displayName: 'Riot / Mantra',
         detectableViaDns: true,
-        spfIncludes: ['tryriot.com', 'yourmantra.com'],
+        spfIncludes: ['tryriot.com'],                              // yourmantra.com está en venta: ya no es de Mantra
         spfIps: [],
-        dkimSigningDomains: ['tryriot.com', 'yourmantra.com'],
+        dkimSigningDomains: ['tryriot.com'],
         dkimSelectors: [],
-        infraDomains: ['tryriot.com', 'yourmantra.com'],
+        infraDomains: ['tryriot.com'],
         assetDomains: [],
         relatedGatewaySpf: [],
         mxHint: null,
         dmarcRuaHint: null,
-        crtPatterns: ['tryriot.com', 'yourmantra.com'],
+        crtPatterns: ['tryriot.com'],
         txtPatterns: [],
         cnameSubdomains: ['click', 'phish', 'training'],
         weights: {
@@ -624,7 +626,7 @@ export const AWARENESS_FINGERPRINTS = {
     bullphishId: {
         displayName: 'BullPhish ID (Kaseya)',
         detectableViaDns: true,
-        spfIncludes: ['bullphishid.com', 'bpidtr.com', 'service-noreply.info'],
+        spfIncludes: ['bullphishid.com', 'service-noreply.info'],  // bpidtr.com no publica SPF
         spfIps: ['34.237.252.20'],
         dkimSigningDomains: ['bullphishid.com', 'bpidtr.com'],
         dkimSelectors: [],
@@ -791,7 +793,7 @@ export const AWARENESS_FINGERPRINTS = {
  * estado y `app.js` ya tolera resultados obsoletos.
  *
  * Sin él, un fallo de DNS era indistinguible de "consultado y no hay nada": un SERVFAIL
- * se convertía en "este dominio no usa KnowBe4". En preventa ese falso negativo es el
+ * se convertía en "este dominio no usa KnowBe4". Ese falso negativo es el
  * error caro, porque se toma por una respuesta.
  */
 async function _doh(name, type, stats = null) {
@@ -1288,7 +1290,7 @@ export async function detectAwarenessVendors(domain, opts = {}) {
         if (correlatedSeg) {
             evidence.push({
                 signal: 'correlated_seg',
-                value: `Co-located with ${fp.displayName} SEG/ICES infrastructure`,
+                value: fp.displayName,
                 weight: w.correlatedSeg ?? 0.3
             });
         }
