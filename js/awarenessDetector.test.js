@@ -80,11 +80,11 @@ const DNS_FIXTURES = {
 
     // Barracuda/PhishLine
     'barracudadomain.com': {
-        TXT: ['v=spf1 include:_spf.phishline.com ~all'],
+        TXT: ['v=spf1 include:phishline.com ~all'],
         MX: ['10 mx.barracudanetworks.com'],
     },
-    '_spf.phishline.com': {
-        TXT: ['v=spf1 ip4:64.235.144.0/20 ~all'],
+    'phishline.com': {
+        TXT: ['v=spf1 ip4:3.145.232.0/27 ~all'],
     },
     '_dmarc.barracudadomain.com': { TXT: ['v=DMARC1; p=none;'] },
 
@@ -614,7 +614,7 @@ describe('estado del sondeo DNS', () => {
     it('con la zona devolviendo SERVFAIL, el resultado se marca incompleto', async () => {
         // Antes, _doh() se tragaba el error y devolvía { Answer: [] }: un fallo de DNS era
         // indistinguible de "consultado y no hay nada", así que un dominio con el DNS caído
-        // salía como "no usa ninguna plataforma de awareness". En preventa ese falso
+        // salía como "no usa ninguna plataforma de awareness". Ese falso
         // negativo se toma por una respuesta.
         global.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ Status: 2 }) }));
         const result = await detectAwarenessVendors('zonarota.com');

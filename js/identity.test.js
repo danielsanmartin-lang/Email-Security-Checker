@@ -58,8 +58,8 @@ describe('idpHintsFromTxt', () => {
 
 describe('classifyIdentity', () => {
     it('gestionado: con Seamless SSO y el nombre de la organización', () => {
-        const r = classifyIdentity(ok({ brand: 'Telefonica', seamlessSso: true }));
-        expect(r).toMatchObject({ realm: 'managed', m365Idp: null, idp: null, brand: 'Telefonica', seamlessSso: true, protocol: null });
+        const r = classifyIdentity(ok({ brand: 'Operadora', seamlessSso: true }));
+        expect(r).toMatchObject({ realm: 'managed', m365Idp: null, idp: null, brand: 'Operadora', seamlessSso: true, protocol: null });
     });
 
     it('federado: el proveedor de Microsoft manda sobre el del DNS', () => {

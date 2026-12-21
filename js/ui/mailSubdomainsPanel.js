@@ -79,15 +79,15 @@ export function renderMailSubdomains(data) {
         const auditLabel = fill(t.audit_domain_title, { domain: f.name });
         return html`<tr>
             <td class="lookalike-domain">${breakableHost(f.name)}<button type="button" class="audit-inline-btn" data-audit-domain="${f.name}" title="${auditLabel}" aria-label="${auditLabel}">${raw(AUDIT_ICON_SVG)}</button></td>
-            <td><div>${mail}</div>${spfDetail}${cnameDetail}</td>
-            <td class="lookalike-mx">${policy}${f.inherited ? html` <span class="lookalike-note">(${t.mailsub_inherited})</span>` : raw('')}</td>
-            <td>${status}${takeoverTag}</td>
+            <td data-label="${t.mailsub_col_mail}"><div>${mail}</div>${spfDetail}${cnameDetail}</td>
+            <td class="lookalike-mx" data-label="${t.mailsub_col_policy}">${policy}${f.inherited ? html` <span class="lookalike-note">(${t.mailsub_inherited})</span>` : raw('')}</td>
+            <td data-label="${t.mailsub_col_status}">${status}${takeoverTag}</td>
         </tr>`;
     });
 
     body.innerHTML = html`${intro}
         <div class="lookalike-table-wrap">
-            <table class="lookalike-table">
+            <table class="lookalike-table lookalike-table--cards">
                 <thead><tr>
                     <th>${t.mailsub_col_name}</th>
                     <th>${t.mailsub_col_mail}</th>

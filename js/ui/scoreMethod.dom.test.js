@@ -128,7 +128,7 @@ describe('panel de dominios parecidos', () => {
         const text = (tr) => tr.textContent.replace(/\s+/g, ' ').trim();
         const rows = [...body.querySelectorAll(':scope > .lookalike-table-wrap tbody tr')].map(text);
         // Sin `age` ni `cert`, las columnas de registro y certificado quedan en "—".
-        expect(rows[0]).toBe('acme-es.com País en el nombre mail.evil.example (+1) Bajo Recibe correo en un servidor propio o no reconocido · Sin SPF: lo que envíe no pasará la autenticación — —');
+        expect(rows[0]).toBe('acme-es.com País en el nombre mail.evil.example (+1) Bajo Recibe correo en un servidor propio o no reconocido · Sin SPF: lo que envíe no pasará la autenticación Es nuestro — —');
         expect(rows[1]).toContain('Propio');
         // Los registrados sin MX van plegados aparte, solo con dominio y técnica.
         const folded = body.querySelector('details.lookalike-more');
@@ -164,7 +164,7 @@ describe('panel de dominios parecidos', () => {
         expect(document.getElementById('lookalike-body').textContent).toContain('Los 3 primeros que reciben correo');
     });
 
-    // El caso de zepo.app: un certificado de hace unos días es alarma en un dominio
+    // El caso de acme.app: un certificado de hace unos días es alarma en un dominio
     // registrado hace un mes, y una renovación en uno registrado hace años.
     describe('certificado reciente según la antigüedad del dominio', () => {
         const recent = { status: 'recent', days: 5, issuer: "Let's Encrypt", notBefore: '2026-10-14T00:00:00Z' };
@@ -222,36 +222,36 @@ describe('panel de dominios parecidos', () => {
     });
 
     describe('veredicto de riesgo', () => {
-        const zepo = () => ({
+        const sample = () => ({
             checked: 27, unresolved: 0,
             found: [
-                { domain: 'zepo.io', technique: 'tld', mx: ['route1.mx.cloudflare.net'], spf: 'v=spf1 include:_spf.mx.cloudflare.net ~all', ns: [], kind: 'mx', age: { status: 'unknown' } },
-                { domain: 'zepo.online', technique: 'tld', mx: ['eforward1.registrar-servers.com'], spf: 'v=spf1 include:spf.efwd.registrar-servers.com ~all', ns: [], kind: 'mx', age: { status: 'new', registered: '2026-09-16T00:00:00Z', days: 34 } },
-                { domain: 'ezpo.app', technique: 'transposition', mx: ['smtp.google.com'], spf: 'v=spf1 include:_spf.google.com ~all', ns: [], kind: 'mx', age: { status: 'old', registered: '2026-01-27T00:00:00Z', days: 266 } },
-                { domain: 'zepoapp.com', technique: 'combo', mx: ['aspmx.l.google.com'], ns: [], kind: 'own' }
+                { domain: 'acme.io', technique: 'tld', mx: ['route1.mx.cloudflare.net'], spf: 'v=spf1 include:_spf.mx.cloudflare.net ~all', ns: [], kind: 'mx', age: { status: 'unknown' } },
+                { domain: 'acme.online', technique: 'tld', mx: ['mail.acme.online'], spf: 'v=spf1 ip4:192.0.2.1 ~all', ns: [], kind: 'mx', age: { status: 'new', registered: '2026-09-16T00:00:00Z', days: 34 } },
+                { domain: 'amce.app', technique: 'transposition', mx: ['smtp.google.com'], spf: 'v=spf1 include:_spf.google.com ~all', ns: [], kind: 'mx', age: { status: 'old', registered: '2026-01-27T00:00:00Z', days: 266 } },
+                { domain: 'acmeapp.com', technique: 'combo', mx: ['aspmx.l.google.com'], ns: [], kind: 'own' }
             ]
         });
         const rows = () => [...document.querySelectorAll('#lookalike-body > .lookalike-table-wrap tbody tr')];
 
         it('ordena por riesgo y cada fila dice su nivel y por qué', () => {
-            renderLookalikes(zepo());
+            renderLookalikes(sample());
             const risk = rows().map(tr => tr.querySelector('.lookalike-risk'));
-            expect(rows().map(tr => tr.cells[0].textContent)).toEqual(['zepo.online', 'ezpo.app', 'zepo.io', 'zepoapp.com']);
+            expect(rows().map(tr => tr.cells[0].textContent)).toEqual(['acme.online', 'amce.app', 'acme.io', 'acmeapp.com']);
             expect(risk.map(td => td.querySelector('.tag').textContent)).toEqual(['Alto', 'Medio', 'Bajo', 'Propio']);
             expect(risk.map(td => td.querySelector('.tag').className.match(/tag--\w+/)[0])).toEqual(['tag--danger', 'tag--warning', 'tag--unknown', 'tag--provider']);
             expect(risk[0].querySelector('.lookalike-reasons').textContent)
-                .toBe('Registrado hace 34 días · Reenvía a otro buzón el correo que recibe · Su SPF no autoriza envíos propios');
+                .toBe('Registrado hace 34 días · Recibe correo en un servidor propio o no reconocido · Su SPF autoriza envíos (servidores propios)');
             expect(risk[1].querySelector('.lookalike-reasons').textContent)
                 .toBe('Buzones en Google Workspace: envía y recibe como una cuenta real · Registrado el 27/1/2026');
             expect(document.getElementById('lookalike-body').textContent).toContain('El riesgo sale de reglas fijas');
         });
 
         it('la insignia cuenta los de riesgo alto; sin ellos, los de medio', () => {
-            renderLookalikes(zepo());
+            renderLookalikes(sample());
             const badge = document.getElementById('lookalike-badge');
             expect(badge.textContent).toBe('1 de riesgo alto');
             expect(badge.className).toContain('panel__badge--danger');
-            const sinAlto = zepo();
+            const sinAlto = sample();
             sinAlto.found.splice(1, 1);
             renderLookalikes(sinAlto);
             expect(badge.textContent).toBe('1 a vigilar');
@@ -259,43 +259,57 @@ describe('panel de dominios parecidos', () => {
         });
 
         it('con un parecido de riesgo alto, explica encima de la tabla por qué importa', () => {
-            renderLookalikes(zepo());
+            renderLookalikes(sample());
             const alerts = [...document.querySelectorAll('#lookalike-body .lookalike-alert')];
             expect(alerts).toHaveLength(1);
-            expect(alerts[0].querySelector('strong').textContent).toBe('⚠ zepo.online tiene el perfil de un dominio preparado para un ataque.');
-            expect(alerts[0].textContent).toContain('fraudes de pago (BEC) o en phishing');
-            expect(alerts[0].textContent).toContain('No prueba que haya un ataque en marcha');
+            expect(alerts[0].querySelector('strong').textContent).toBe('⚠ acme.online se registró hace poco y puede enviar correo: conviene revisarlo.');
+            // No acusa a nadie: el dominio puede ser de un tercero legítimo.
+            expect(alerts[0].textContent).toContain('no dicen quién lo registró ni para qué');
+            expect(alerts[0].textContent).not.toContain('ataque');
             // Va antes de la tabla.
             expect(alerts[0].nextElementSibling.classList.contains('lookalike-table-wrap')).toBe(true);
         });
 
         it('sin riesgo alto no hay aviso', () => {
-            const sinAlto = zepo();
+            const sinAlto = sample();
             sinAlto.found.splice(1, 1);
             renderLookalikes(sinAlto);
             expect(document.querySelector('#lookalike-body .lookalike-alert')).toBeNull();
         });
 
         it('varios nuevos van juntos, en plural; un homoglifo antiguo que envía, aparte', () => {
-            const nuevo = (domain) => ({ domain, technique: 'tld', mx: ['eforward1.registrar-servers.com'], spf: null, ns: [], kind: 'mx', age: { status: 'new', registered: '2026-10-01T00:00:00Z', days: 19 } });
+            const nuevo = (domain) => ({ domain, technique: 'tld', mx: ['mail.x.com'], spf: 'v=spf1 a -all', ns: [], kind: 'mx', age: { status: 'new', registered: '2026-10-01T00:00:00Z', days: 19 } });
             renderLookalikes({
                 checked: 30, unresolved: 0,
                 found: [
                     nuevo('acme.online'), nuevo('acme.shop'),
-                    { domain: 'acrne.com', technique: 'homoglyph', mx: ['acrne-com.mail.protection.outlook.com'], ns: [], kind: 'mx', age: { status: 'old', registered: '2015-01-01T00:00:00Z', days: 4000 } }
+                    { domain: 'acrne.com', technique: 'homoglyph', mx: ['acrne-com.mail.protection.outlook.com'], ns: [], kind: 'mx', age: { status: 'old', registered: '2025-01-01T00:00:00Z', days: 600 } }
                 ]
             });
             const titles = [...document.querySelectorAll('#lookalike-body .lookalike-alert strong')].map(e => e.textContent);
             expect(titles).toEqual([
-                '⚠ acme.online y acme.shop tienen el perfil de dominios preparados para un ataque.',
+                '⚠ acme.online y acme.shop se registraron hace poco y pueden enviar correo: conviene revisarlos.',
                 '⚠ acrne.com es casi idéntico a la vista y puede enviar correo autenticado.'
             ]);
         });
 
         it('el aviso escapa el nombre del dominio', () => {
-            renderLookalikes({ checked: 1, unresolved: 0, found: [{ domain: '<img src=x onerror=alert(1)>.com', technique: 'tld', mx: ['m.x'], spf: null, ns: [], kind: 'mx', age: { status: 'new', registered: '2026-10-01T00:00:00Z', days: 19 } }] });
+            renderLookalikes({ checked: 1, unresolved: 0, found: [{ domain: '<img src=x onerror=alert(1)>.com', technique: 'tld', mx: ['m.x'], spf: 'v=spf1 a -all', ns: [], kind: 'mx', age: { status: 'new', registered: '2026-10-01T00:00:00Z', days: 19 } }] });
             expect(document.querySelector('#lookalike-body .lookalike-alert img')).toBeNull();
             expect(document.querySelector('#lookalike-body .lookalike-alert').textContent).toContain('<img src=x');
+        });
+
+        it('cada ajeno se puede marcar como propio; lo que la app ya reconoce, no', () => {
+            const data = sample();
+            data.found[1].markedOwn = true;
+            renderLookalikes(data);
+            const btn = (d) => rows().find(tr => tr.cells[0].textContent === d).querySelector('[data-own-lookalike]');
+            expect(btn('acme.online').textContent).toBe('No es nuestro');
+            expect(btn('amce.app').textContent).toBe('Es nuestro');
+            expect(btn('amce.app').getAttribute('aria-label')).toBe('Marcar amce.app como dominio propio');
+            expect(btn('acmeapp.com')).toBeNull();
+            expect(document.getElementById('lookalike-badge').textContent).toBe('1 a vigilar');
+            expect(document.querySelector('#lookalike-body .lookalike-alert')).toBeNull();
         });
 
         it('mientras llega la fecha de registro, "evaluando" y la insignia espera', () => {
@@ -360,7 +374,7 @@ describe('informe exportado', () => {
         result.lookalikeResult = {
             checked: 40, unresolved: 0,
             found: [
-                { domain: 'acme.online', technique: 'tld', mx: ['m.x'], ns: [], kind: 'mx', cert: recent, age: { status: 'new', registered: '2026-09-16T00:00:00Z', days: 34 } },
+                { domain: 'acme.online', technique: 'tld', mx: ['m.x'], spf: 'v=spf1 a -all', ns: [], kind: 'mx', cert: recent, age: { status: 'new', registered: '2026-09-16T00:00:00Z', days: 34 } },
                 { domain: 'acrne.com', technique: 'homoglyph', mx: ['m.x'], ns: [], kind: 'mx', cert: recent, age: { status: 'old', registered: '2018-05-08T00:00:00Z', days: 3087 } }
             ]
         };
@@ -384,7 +398,7 @@ describe('informe exportado', () => {
         expect(div.textContent.replace(/\s+/g, ' ')).toContain('Dominios parecidos de riesgo alto / medio: 1 / 0');
         // El aviso del de riesgo alto, en el resumen ejecutivo y en la sección.
         const text = div.textContent.replace(/\s+/g, ' ');
-        expect(text.split('acme.online tiene el perfil de un dominio preparado para un ataque.').length - 1).toBe(2);
-        expect(text).toContain('fraudes de pago (BEC) o en phishing');
+        expect(text.split('acme.online se registró hace poco y puede enviar correo: conviene revisarlo.').length - 1).toBe(2);
+        expect(text).toContain('no dicen quién lo registró ni para qué');
     });
 });

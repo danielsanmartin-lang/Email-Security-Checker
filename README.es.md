@@ -40,12 +40,12 @@ Una herramienta web de ciberseguridad diseñada para auditar la infraestructura 
 * **Posibles ataques a los que está expuesto (v5.4):** reglas fijas convierten lo que se sabe del dominio en los ataques que encajan con él —suplantación del propio dominio o de sus subdominios, fraude desde dominios parecidos, página falsa de inicio de sesión del proveedor que usan de verdad y señuelos de los servicios que verifican el dominio (firma electrónica, archivos compartidos, Jira, reuniones…)—, cada uno con su nivel y la prueba en la que se apoya. No puntúa. Encima del panel DMARC, una tarjeta en lenguaje llano dice si **cualquiera puede enviar correo como @dominio**, con un ejemplo práctico, hasta dónde llega y cómo se cierra.
 * **Dominios parecidos (typosquatting):** en segundo plano se generan hasta 80 variantes del dominio (otro TLD, país en el nombre, homoglifos, letras omitidas, cambiadas o repetidas, guion) y se comprueba cuáles están registradas y cuáles **reciben correo**, el vector habitual del fraude de pago. Las que comparten MX o NS con el auditado, o le delegan el SPF o los informes DMARC, se marcan como probablemente propias. Las 3 primeras que reciben correo se buscan en los logs de certificados, y de las que reciben correo se pide la fecha de alta por RDAP. No puntúa.
   * **Veredicto de riesgo por parecido**, con reglas fijas y sus motivos a la vista (`assessLookalikeRisk`):
-    * **Alto:** recibe correo y se registró hace menos de 90 días, o es un homoglifo que puede enviar correo autenticado.
+    * **Alto:** puede enviar correo autenticado y se registró hace menos de 90 días, o es un homoglifo que puede enviarlo.
     * **Medio:** puede enviar correo autenticado, porque tiene buzones en un proveedor (Google, Microsoft, Zoho…) o un SPF que autoriza servidores o servicios de envío. También es medio sin fecha de registro si su primer certificado tiene menos de 30 días, o si está aparcado y es nuevo.
     * **Bajo:** no recibe correo, o solo lo reenvía (Namecheap, Porkbun, Cloudflare Email Routing, ImprovMX, Forward Email) o lo aparca.
     * **Propio:** vinculado al auditado.
 
-    El panel y el informe ordenan por riesgo, y la insignia cuenta los de riesgo alto o, si no hay, los de medio. Si hay alguno de riesgo alto, un aviso encima de la tabla (y en el informe) explica que ese perfil suele preceder a un fraude de pago (BEC) o a una campaña de phishing, sin afirmar que haya un ataque en marcha. Ninguna señal prueba intención: un parecido puede ser de una empresa legítima con un nombre cercano.
+    El panel y el informe ordenan por riesgo, y la insignia cuenta los de riesgo alto o, si no hay, los de medio. Un parecido con más de 5 años de registro baja un nivel, y uno nuevo que no puede enviar queda en medio. Se puede marcar un parecido como propio; la marca se queda en el navegador. Si hay alguno de riesgo alto, un aviso encima de la tabla (y en el informe) sugiere revisarlo, sin acusar a nadie. Ninguna señal prueba intención: un parecido puede ser de una empresa legítima con un nombre cercano.
 * **Subdominios con correo:** de los nombres vistos en certificados públicos se consultan los que parecen enviar correo (news., marketing., mail.…): su SPF, sus MX y la política DMARC que les aplica, la suya o la heredada con `sp`. Un `p=reject` con `sp=none` deja suplantable justo el subdominio de los boletines. No puntúa.
 * **Superficie de envío:** cuántos servicios autorizados en el SPF pueden enviar como el dominio. Se informa, no puntúa.
 * **Visor de informes agregados DMARC (RUA):** arrastra un `.xml`, `.xml.gz` o `.zip` y obtén quién envía en nombre del dominio, con qué volumen y qué porcentaje autentica. Descompresión y parseo **en el navegador**, sin subir el fichero a ningún sitio.
@@ -56,7 +56,7 @@ Una herramienta web de ciberseguridad diseñada para auditar la infraestructura 
 
 Este proyecto está construido bajo una arquitectura **Pure Frontend (Serverless)**:
 
-* **Sin Backend:** Todo el procesamiento y parseo de registros ocurre en el cliente.
+* **Proceso en el navegador:** los registros se consultan y se interpretan en el cliente. La única pieza de servidor es un Cloudflare Worker opcional, para consultas que un navegador no puede hacer o que necesitan caché.
 * **DNS-over-HTTPS (DoH):** Utiliza las APIs públicas de Google DNS y Cloudflare DNS con fallback automático.
 * **Certificate Transparency (crt.sh, Certspotter):** los nombres de los certificados públicos del dominio alimentan el detector de awareness, el hospedaje del correo, los subdominios con correo y los certificados de los dominios parecidos.
 * **RDAP (registros de cada TLD):** la fecha de alta de los dominios parecidos que reciben correo dice si un certificado reciente es una campaña en preparación (dominio nuevo) o una renovación (dominio antiguo).
@@ -68,9 +68,11 @@ js/
 ├── app.js               # runAnalysis(): lanza el análisis y pinta el resultado
 ├── analysis.js          # performAnalysis(): el análisis completo, sin interfaz (también en Node)
 ├── lookalike.js         # Dominios parecidos: variantes, clasificación y veredicto de riesgo (puro)
+├── ownLookalikes.js     # Parecidos marcados como propios (solo en el navegador)
 ├── state.js             # Estado global compartido (rompe el ciclo app ↔ export)
 ├── settings.js          # Preferencias: resolver DoH, proxy CORS opt-in, tenant, firmas externas
 ├── api.js               # Motor DoH (getMX, getSPF, getDMARC, getDKIM…): caché, dedup y cola por zona
+├── dnsWire.js           # Formato binario de DNS (RFC 8484), para Quad9 (puro)
 ├── ct.js                # Certificate Transparency (crt.sh + Certspotter), compartido
 ├── rdap.js              # Fecha de registro de los dominios parecidos (RDAP + bootstrap de IANA)
 ├── mailSubdomains.js    # Subdominios con correo vistos en CT: selección y clasificación (puro)
@@ -130,18 +132,20 @@ css/fonts/               # Tipografías autoalojadas (sin Google Fonts)
 
 ## 🔐 Privacidad y servicios de terceros
 
-La herramienta es 100% cliente y no usa backend propio. **Todo lo que sale a un tercero es
-configurable o está desactivado por defecto**, porque también se usa en auditorías
-confidenciales.
+El análisis se hace en el navegador, con un pequeño servicio propio (un Cloudflare Worker).
+Estos son los servicios que reciben datos; el pie de la app lleva la misma información como
+nota de privacidad. Las consultas a Microsoft, el Worker, el logotipo BIMI, la descarga de
+MTA-STS y el proxy CORS se encienden o apagan en Ajustes; las de certificados y RDAP, no.
 
 * **DNS-over-HTTPS:** todas las consultas DNS. Por defecto Google (`dns.google`) con
   Cloudflare y Quad9 como respaldo. En **Ajustes** puedes elegir el resolver o poner el
-  tuyo; con un resolver propio **no se usa ningún resolver público de respaldo**, así que
-  el dominio auditado no sale de tu infraestructura. A Google se le pide
+  tuyo; con un resolver propio **no se usa ningún resolver público de respaldo**, aunque el
+  dominio sigue llegando a los demás servicios de esta lista. A Quad9 se le pregunta en
+  formato binario (RFC 8484). A Google se le pide
   `edns_client_subnet=0.0.0.0/0`: sin eso reenviaría una aproximación de tu red a los DNS
   autoritativos del dominio auditado.
 * **Servidores del dominio auditado.** La descarga directa de la política MTA-STS es una
-  petición CORS: dejaría en los registros del prospecto tu IP y el `Origin` de la app. Viene
+  petición CORS: dejaría en los registros del dominio auditado tu IP y el `Origin` de la app. Viene
   **apagada** (ajuste *Descargar la política MTA-STS*): MTA-STS se comprueba solo por DNS y
   se acredita como "publicada, sin verificar". El **logotipo BIMI sí se carga por defecto**
   (ajuste *Cargar logotipos BIMI*): una imagen no lleva `Origin` y la página va sin
@@ -152,7 +156,8 @@ confidenciales.
   descargar cuenta como *publicada, sin verificar*. Se activa en Ajustes.
 * **Certificate Transparency (`crt.sh` y `api.certspotter.com`):** el dominio auditado y,
   como mucho, los 3 dominios parecidos que reciben correo viajan como parámetro de
-  búsqueda. Alimentan awareness, hospedaje, subdominios con correo y los certificados de
+  búsqueda. Primero se pregunta al servicio propio de la app; el navegador va directo si
+  falla o está apagado. Alimentan awareness, hospedaje, subdominios con correo y los certificados de
   los parecidos. Nunca se contacta con el dominio auditado.
 * **RDAP (`data.iana.org` y el registro de cada TLD):** la lista de IANA dice qué registro
   atiende cada TLD, y a ese registro (Verisign para `.com`, Google para `.app`…) se le pide
@@ -164,7 +169,7 @@ confidenciales.
   está en un tenant de Microsoft Entra. Recibe el dominio auditado; **activado por
   defecto** porque va a Microsoft y no a los servidores del dominio auditado, y se apaga en
   Ajustes (*Consultar el tenant de Microsoft*). Sin credenciales ni `Referer`.
-* **Consulta del inicio de sesión (`esc-realm.daniel-sanmartin.workers.dev`, Cloudflare Worker propio de la app, `worker/realm.js`):** el servicio de Microsoft que dice cómo inicia sesión un dominio no envía CORS, así que el Worker hace de puente. Recibe el dominio auditado, solo pregunta a `login.microsoftonline.com`, quita la query de la URL del proveedor, solo da CORS a esta app y no guarda nada. **Activado por defecto** porque nunca toca los servidores del dominio auditado; se apaga en Ajustes (*Consultar cómo inicia sesión el dominio en Microsoft 365*).
+* **Servicio propio de la app (`esc-realm.daniel-sanmartin.workers.dev`, Cloudflare Worker propio de la app, `worker/realm.js`):** el servicio de Microsoft que dice cómo inicia sesión un dominio no envía CORS, así que el Worker hace de puente, y también busca certificados en crt.sh y, con una clave, en Certspotter. Recibe el dominio auditado y hasta 3 parecidos, quita la query de la URL del proveedor, solo contesta a esta app, limita las peticiones por IP y guarda las respuestas de certificados hasta 24 horas, sin asociarlas al visitante. **Activado por defecto** porque nunca toca los servidores del dominio auditado; se apaga en Ajustes (*Usar el servicio propio de la app*).
 * **Tipografías:** autoalojadas en `css/fonts/`. La app **no hace ninguna petición a
   Google Fonts**.
 * **Content-Security-Policy** declarada en `index.html`: `default-src 'self'`,
@@ -221,7 +226,7 @@ npm run format     # Prettier (formatea js/)
 La app funciona sin construir (así se desarrolla y así corren los tests). Para probar lo
 que se publica: `npm run build` y servir `dist/` (por ejemplo, `npx http-server dist -p 8100`).
 
-La suite (**687 tests**, cobertura ~93 %) cubre el módulo de Awareness (fixtures DNS
+La suite (**865 tests**, cobertura ~94 %) cubre el módulo de Awareness (fixtures DNS
 mockeados), el análisis por cabeceras (`headerAnalyzer`), los parsers y validadores
 (`parseSPF` con índices, `parseDMARC`, `parseMTASTSPolicy`, `validateMTASTSPolicy`,
 `analyzeDKIMRecord` con RSA y Ed25519, `validateTlsRptRua`, `checkMtaStsMxCoverage`),
@@ -264,7 +269,11 @@ Cada push/PR ejecuta en CI mediante GitHub Actions:
 
 > El detalle de las versiones recientes vive ahora en **[CHANGELOG.md](CHANGELOG.md)** (formato Keep a Changelog). Abajo se conserva el historial largo por compatibilidad.
 
-### v5.6.0 — Base de conocimiento ampliada (SEG y proveedores europeos), coincidencia MX más precisa y mejoras en el panel MX (Actual)
+### v5.7.0 — Quad9 vuelve a funcionar, textos más prudentes y nota de privacidad (Actual)
+
+Ver **[CHANGELOG.md](CHANGELOG.md)**. En una línea: Quad9 vuelve a funcionar (formato binario de RFC 8484); los certificados se piden primero al servicio propio de la app, con caché; un dominio parecido solo es de riesgo alto si puede enviar correo, y se puede marcar como propio; los textos ya no afirman más de lo que el DNS permite saber; y el pie lleva una nota de privacidad.
+
+### v5.6.0 — Base de conocimiento ampliada (SEG y proveedores europeos), coincidencia MX más precisa y mejoras en el panel MX
 
 Ver **[CHANGELOG.md](CHANGELOG.md)**. En una línea: `KB 3.5.0` añade Iberlayer, Heimdal, Retarus, Vade, Mailinblack, Altospam, SEPPmail, Cloudflare Area 1 MX, Trustifi, PowerDMARC y proveedores de hosting españoles; se unifican nombres entre MX/SPF/TXT/DKIM; `identifyMX` respeta límites de etiqueta DNS; `SHARED_MX` excluye MX compartidos de SEG en dominios parecidos; y el panel MX incorpora botón rápido `+ Clasificar`, agrupación compacta por ASN y reparto equilibrado del perfilado IP→ASN.
 
@@ -309,7 +318,7 @@ Ver el detalle en **[CHANGELOG.md](CHANGELOG.md)**. En una línea: el anillo dej
 solo la suplantación y pasa a medir la protección del ecosistema de correo, con suplantación
 (60), filtrado entrante (25) y transporte (15). Una capa extra de seguridad en el MX
 (Proofpoint, Mimecast…) o un ICES cuenta entera, el filtrado nativo de Microsoft 365 o
-Google la mitad, y un MX sin identificar no se evalúa. salesforce.com (Proofpoint) queda en
+Google la mitad, y un MX sin identificar no se evalúa. Un dominio medido con Proofpoint queda en
 87 (A); un dominio con la autenticación perfecta y el MX directo a Microsoft 365, en 73 (B).
 **Las notas de v5 no son comparables con las de v4.**
 
@@ -319,8 +328,8 @@ Ver el detalle en **[CHANGELOG.md](CHANGELOG.md)**. En una línea: la nota deja 
 transporte y marca a la autenticación y pasa a contestar si el dominio se puede suplantar,
 contando la política DMARC que **de verdad** se aplica según RFC 9989 (`t=y`, `pct`, herencia
 por `sp`, valores no válidos, registros duplicados) con el Tree Walk del RFC. El transporte
-va en una nota aparte. support.apple.com pasa de F a A, iberdrola.es de D a A y posteo.de, que
-publica `p=none`, de C a F. Además se cierra una inyección de HTML en el informe exportado y
+va en una nota aparte. Un subdominio protegido por un `sp=reject` heredado pasa de F a A, y un
+dominio que publica `p=none`, de C a F. Además se cierra una inyección de HTML en el informe exportado y
 la política MTA-STS deja de descargarse por defecto. **Las notas de v4 no son comparables
 con las de v3.**
 
@@ -328,7 +337,7 @@ con las de v3.**
 
 Ver el detalle en **[CHANGELOG.md](CHANGELOG.md)**. En una línea: la herramienta deducía el
 proveedor del registro MX, pero el MX es el **filtro de entrada** y no la **plataforma de
-buzón** — telefonica.es y mercadona.es tienen ambos un gateway delante y, sin embargo, una
+buzón** — dos empresas pueden tener ambas un gateway delante y, sin embargo, una
 tiene los buzones en Microsoft 365 y la otra en su propio centro de datos. Ahora se
 distinguen los dos ejes, y el `type: 'self'` que `identifyMX` calculaba desde siempre —y
 que no leía nadie— por fin sirve para algo.

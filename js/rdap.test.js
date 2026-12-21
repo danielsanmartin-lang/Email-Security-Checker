@@ -33,8 +33,8 @@ describe('getRegistrationDate', () => {
 
     it('pregunta al registro del TLD que dice el bootstrap de IANA, solo por https', async () => {
         global.fetch = rdapFetch(() => rdap('2018-05-08T00:00:00Z'));
-        expect(await getRegistrationDate('Zep.App')).toBe('2018-05-08T00:00:00Z');
-        expect(urls()).toEqual(['https://data.iana.org/rdap/dns.json', 'https://pubapi.registry.google/rdap/domain/zep.app']);
+        expect(await getRegistrationDate('Acm.App')).toBe('2018-05-08T00:00:00Z');
+        expect(urls()).toEqual(['https://data.iana.org/rdap/dns.json', 'https://pubapi.registry.google/rdap/domain/acm.app']);
     });
 
     it('usa el sufijo con servicio (un .co.uk va al registro de .uk)', async () => {
@@ -45,7 +45,7 @@ describe('getRegistrationDate', () => {
 
     it('un TLD sin RDAP (o sin https) es "no se sabe", sin consultar a nadie más', async () => {
         global.fetch = rdapFetch(() => { throw new Error('no debería consultarse'); });
-        expect(await getRegistrationDate('zepo.io')).toBeNull();
+        expect(await getRegistrationDate('acme.io')).toBeNull();
         expect(await getRegistrationDate('a.solo-http')).toBeNull();
         expect(urls()).toEqual(['https://data.iana.org/rdap/dns.json']);
     });
@@ -127,7 +127,7 @@ describe('antigüedad de los dominios parecidos', () => {
         });
         const lookalike = {
             found: ['nuevo', 'viejo', 'a', 'b', 'c', 'd'].map(n => ({ domain: `${n}.com`, kind: 'mx' }))
-                .concat([{ domain: 'zepo.io', kind: 'mx' }])
+                .concat([{ domain: 'acme.io', kind: 'mx' }])
         };
         markLookalikeAgeChecks(lookalike);
         expect(await checkLookalikeAges(lookalike, { now: NOW })).toBe(lookalike);

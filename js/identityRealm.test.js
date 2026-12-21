@@ -1,7 +1,8 @@
 // getIdentityRealm: la consulta al Worker de la app (worker/realm.js) que pregunta a
 // Microsoft cómo inicia sesión un dominio. Un fallo nunca es un veredicto.
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { getIdentityRealm, IDENTITY_SERVICE_URL } from './api.js';
+import { getIdentityRealm } from './api.js';
+import { APP_SERVICE_URL } from './settings.js';
 
 const reply = (status, body) => vi.fn(async () => ({ ok: status < 400, status, json: async () => body }));
 
@@ -19,8 +20,8 @@ describe('getIdentityRealm', () => {
             authUrl: 'https://adobe.okta.com/app/office365/x/sso/wsfed/passive', protocol: 'WSTrust', brand: 'Adobe', seamlessSso: false
         });
         const [url, init] = global.fetch.mock.calls[0];
-        expect(url).toBe(`${IDENTITY_SERVICE_URL}/realm?domain=adobe.com`);
-        expect(IDENTITY_SERVICE_URL).toMatch(/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/);
+        expect(url).toBe(`${APP_SERVICE_URL}/realm?domain=adobe.com`);
+        expect(APP_SERVICE_URL).toMatch(/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/);
         expect(init).toMatchObject({ credentials: 'omit', referrerPolicy: 'no-referrer' });
     });
 

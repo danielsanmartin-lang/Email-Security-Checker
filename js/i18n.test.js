@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { AWARENESS_FINGERPRINTS } from './awarenessDetector.js';
 import { describe, it, expect, afterEach } from 'vitest';
 import { translations, ensureLanguage } from './i18n.js';
 import { SUPPORTED_LANGS, getLocale, getLanguage, getStoredLanguage, setLanguage } from './lang.js';
@@ -51,6 +52,13 @@ describe('diccionario i18n', () => {
         expect(Object.keys(translations[lang].category_defaults).sort()).toEqual(
             Object.keys(translations[REFERENCE].category_defaults).sort()
         );
+    });
+});
+
+describe('notas de fabricantes de awareness', () => {
+    it.each(['en', 'de'])('%s traduce la nota de cada firma', (lang) => {
+        const withNotes = Object.keys(AWARENESS_FINGERPRINTS).filter(k => AWARENESS_FINGERPRINTS[k].notes).sort();
+        expect(Object.keys(translations[lang].awareness_vendor_note_texts).sort()).toEqual(withNotes);
     });
 });
 

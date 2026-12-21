@@ -183,6 +183,8 @@ describe('flujo completo (jsdom + DoH simulado)', () => {
         expect(document.getElementById('dmarc-reporting-body').textContent).toContain('dmarc@acme.test');
         expect(document.getElementById('bimi-body').textContent).toContain('v=BIMI1');
         expect(document.getElementById('advanced-dns-body').textContent).toContain('MTA-STS');
+        // Las seis tarjetas van dentro de la rejilla: un </div> de más dejaba cinco fuera.
+        expect(document.querySelectorAll('.advanced-dns-grid > .advanced-dns-section')).toHaveLength(6);
     });
 
     it('por defecto no contacta con el dominio auditado y no manda su red a los DNS', async () => {
@@ -273,6 +275,42 @@ describe('flujo completo (jsdom + DoH simulado)', () => {
         // Un segundo análisis reemplaza por completo al anterior.
         await runFlow('acme.test');
         expect(document.getElementById('result-domain').textContent).toBe('acme.test');
+    });
+
+    it('marcar un parecido como propio lo saca de los avisos, guarda la marca y devuelve el foco', async () => {
+        MX['acme.net'] = ['10 smtp.google.com'];
+        try {
+            await runFlow('acme.test');
+            const { state } = await import('./state.js');
+            const { applyOwnMarks } = await import('./ownLookalikes.js');
+            const { renderLookalikes } = await import('./ui/lookalikePanel.js');
+            state.currentResult.lookalikeResult = applyOwnMarks({
+                base: 'acme.test', generated: 1, checked: 1, unresolved: 0,
+                found: [{ domain: 'acme.net', technique: 'tld', mx: ['smtp.google.com'], spf: null, ns: [], kind: 'mx' }]
+            });
+            renderLookalikes(state.currentResult.lookalikeResult);
+            const btn = () => document.querySelector('[data-own-lookalike="acme.net"]');
+            expect(btn().textContent).toBe('Es nuestro');
+            btn().click();
+            expect(btn().textContent).toBe('No es nuestro');
+            expect(document.activeElement).toBe(btn());
+            expect(JSON.parse(localStorage.getItem('esc_own_lookalikes'))).toEqual({ 'acme.test': ['acme.net'] });
+            btn().click();
+            expect(btn().textContent).toBe('Es nuestro');
+        } finally {
+            delete MX['acme.net'];
+        }
+    });
+
+    it('la nota de privacidad se abre desde el pie, se traduce y devuelve el foco al cerrarla', () => {
+        const btn = document.getElementById('privacy-btn');
+        btn.click();
+        expect(visible('privacy-modal')).toBe(true);
+        expect(document.activeElement.id).toBe('privacy-close');
+        expect(document.getElementById('privacy-modal').textContent).toContain('No hay cookies ni analítica');
+        document.getElementById('privacy-close').click();
+        expect(visible('privacy-modal')).toBe(false);
+        expect(document.activeElement).toBe(btn);
     });
 
     it('dispose() retira también los listeners de document', () => {

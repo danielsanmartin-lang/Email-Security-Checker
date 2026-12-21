@@ -92,9 +92,8 @@ export const HEADER_FINGERPRINTS = {
         weight: 0.9,
         headerPatterns: [
             { header: 'return-path', contains: 'tryriot.com' },
-            { header: 'return-path', contains: 'yourmantra.com' },
         ],
-        textPatterns: ['tryriot.com', 'yourmantra.com'],
+        textPatterns: ['tryriot.com'],
     },
     cybsafe: {
         displayName: 'CybSafe',

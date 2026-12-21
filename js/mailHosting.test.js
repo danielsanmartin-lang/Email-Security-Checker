@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { classifyMailHosting, asnMatchesBrand, hostingLevel } from './mailHosting.js';
 
-// Los fixtures son TRANSCRIPCIONES de medidas reales contra DNS en vivo (2026-09-17),
-// no invenciones: si el clasificador deja de reproducirlos, la regresión es real.
-// Ver el script de verificación en vivo para volver a levantarlos.
+// Los fixtures tienen la forma de medidas reales contra DNS en vivo (2026-09-17), con
+// nombres, IPs y ASN ficticios: si el clasificador deja de reproducirlos, la regresión es
+// real.
 
-const telefonica = {
-    domain: 'telefonica.es',
+const operadora = {
+    domain: 'operadora.example',
     mxIds: [{ host: 'mx01.hornetsecurity.com', type: 'seg', name: 'Hornetsecurity' }],
     autodiscover: { cname: 'autodiscover.outlook.com', ips: ['52.98.250.184'], status: 'ok' },
     ipIntel: { '52.98.250.184': { ip: '52.98.250.184', asn: '8075', asName: 'MICROSOFT-CORP-MSN-AS-BLOCK - Microsoft Corporation, US', ptr: null } },
@@ -14,64 +14,64 @@ const telefonica = {
     segFronting: true
 };
 
-const inditex = {
-    domain: 'inditex.com',
-    mxIds: [{ host: 'mxb-005d4502.gslb.pphosted.com', type: 'seg', name: 'Proofpoint' }],
-    autodiscover: { cname: null, ips: ['195.77.161.26'], status: 'ok' },
+const grupomoda = {
+    domain: 'grupomoda.example',
+    mxIds: [{ host: 'mxb-00000001.gslb.pphosted.com', type: 'seg', name: 'Proofpoint' }],
+    autodiscover: { cname: null, ips: ['192.0.2.26'], status: 'ok' },
     ipIntel: {
-        '195.77.161.26': {
-            ip: '195.77.161.26', asn: '204748',
-            asName: 'AS_INDITEX - INDUSTRIA DE DISENO TEXTIL SOCIEDAD ANONIMA, ES',
-            ptr: '26.red-195-77-161.customer.static.ccgg.telefonica.net'
+        '192.0.2.26': {
+            ip: '192.0.2.26', asn: '64500',
+            asName: 'AS_GRUPOMODA - GRUPO MODA SOCIEDAD ANONIMA, ES',
+            ptr: '26.customer.static.isp.example'
         }
     },
     dkimChains: [
-        { selector: 'selector1', cname: 'selector1-inditex-com._domainkey.grupoinditex.onmicrosoft.com', hasKey: true },
-        { selector: 'selector2', cname: 'selector2-inditex-com._domainkey.grupoinditex.onmicrosoft.com', hasKey: true }
+        { selector: 'selector1', cname: 'selector1-grupomoda-example._domainkey.grupomodacorp.onmicrosoft.com', hasKey: true },
+        { selector: 'selector2', cname: 'selector2-grupomoda-example._domainkey.grupomodacorp.onmicrosoft.com', hasKey: true }
     ],
     segFronting: true
 };
 
-const congreso = {
-    domain: 'congreso.es',
-    mxIds: [{ host: 'mxb-006a4e02.gslb.pphosted.com', type: 'seg', name: 'Proofpoint' }],
-    autodiscover: { cname: 'correo.congreso.es', ips: ['213.27.204.104'], status: 'ok' },
-    ipIntel: { '213.27.204.104': { ip: '213.27.204.104', asn: '8220', asName: 'COLT - COLT Technology Services Group Limited, GB', ptr: 'correo.congreso.es' } },
-    dkimChains: [{ selector: 'selector1', cname: 'selector1-congreso-es._domainkey.congresoes.onmicrosoft.com', hasKey: true }],
+const institucion = {
+    domain: 'institucion.example',
+    mxIds: [{ host: 'mxb-00000002.gslb.pphosted.com', type: 'seg', name: 'Proofpoint' }],
+    autodiscover: { cname: 'correo.institucion.example', ips: ['192.0.2.104'], status: 'ok' },
+    ipIntel: { '192.0.2.104': { ip: '192.0.2.104', asn: '8220', asName: 'COLT - COLT Technology Services Group Limited, GB', ptr: 'correo.institucion.example' } },
+    dkimChains: [{ selector: 'selector1', cname: 'selector1-institucion-example._domainkey.institucioncorp.onmicrosoft.com', hasKey: true }],
     segFronting: true
 };
 
-const mercadona = {
-    domain: 'mercadona.es',
-    mxIds: [{ host: 'mx2.hc1196-26.c3s2.iphmx.com', type: 'seg', name: 'Cisco Email Security (IronPort)' }],
-    autodiscover: { cname: null, ips: ['195.57.200.148'], status: 'ok' },
-    ipIntel: { '195.57.200.148': { ip: '195.57.200.148', asn: '201976', asName: 'ASMERCADONA - Mercadona S.A, ES', ptr: null } },
+const tiendas = {
+    domain: 'tiendas.example',
+    mxIds: [{ host: 'mx2.hc0000-00.c3s2.iphmx.com', type: 'seg', name: 'Cisco Email Security (IronPort)' }],
+    autodiscover: { cname: null, ips: ['192.0.2.148'], status: 'ok' },
+    ipIntel: { '192.0.2.148': { ip: '192.0.2.148', asn: '64501', asName: 'ASTIENDAS - Tiendas S.A, ES', ptr: null } },
     dkimChains: [],
     segFronting: true
 };
 
-const csic = {
-    domain: 'csic.es',
-    mxIds: [{ host: 'mx.csic.es', type: 'self', name: 'mx.csic.es' }],
-    mxIps: { 'mx.csic.es': ['161.111.10.17'] },
-    autodiscover: { cname: 'phpnodes.hosting.sgai.csic.es', ips: ['161.111.70.134'], status: 'ok' },
+const centro = {
+    domain: 'centro.example',
+    mxIds: [{ host: 'mx.centro.example', type: 'self', name: 'mx.centro.example' }],
+    mxIps: { 'mx.centro.example': ['198.51.100.17'] },
+    autodiscover: { cname: 'phpnodes.hosting.sgai.centro.example', ips: ['198.51.100.134'], status: 'ok' },
     ipIntel: {
-        '161.111.70.134': { ip: '161.111.70.134', asn: '766', asName: 'RedIRIS - Entidad Publica Empresarial Red.es, ES', ptr: 'phpnodes.hosting.sgai.csic.es' },
-        '161.111.10.17': { ip: '161.111.10.17', asn: '766', asName: 'RedIRIS - Entidad Publica Empresarial Red.es, ES', ptr: 'smtpin.csic.es' }
+        '198.51.100.134': { ip: '198.51.100.134', asn: '766', asName: 'RedIRIS - Entidad Publica Empresarial Red.es, ES', ptr: 'phpnodes.hosting.sgai.centro.example' },
+        '198.51.100.17': { ip: '198.51.100.17', asn: '766', asName: 'RedIRIS - Entidad Publica Empresarial Red.es, ES', ptr: 'smtpin.centro.example' }
     },
     dkimChains: []
 };
 
-const ugr = {
-    domain: 'ugr.es',
-    mxIds: [{ host: 'mxb-006a4e02.gslb.pphosted.com', type: 'seg', name: 'Proofpoint' }],
+const universidad = {
+    domain: 'universidad.example',
+    mxIds: [{ host: 'mxb-00000002.gslb.pphosted.com', type: 'seg', name: 'Proofpoint' }],
     autodiscover: { cname: null, ips: [], status: 'nxdomain' },
     dkimChains: [],
     segFronting: true
 };
 
-const cabify = {
-    domain: 'cabify.com',
+const movilidad = {
+    domain: 'movilidad.example',
     mxIds: [{ host: 'aspmx.l.google.com', type: 'provider', name: 'Google Workspace' }],
     autodiscover: { cname: null, ips: [], status: 'nxdomain' },
     dkimChains: []
@@ -79,13 +79,13 @@ const cabify = {
 
 describe('classifyMailHosting — verdad-terreno medida en vivo', () => {
     it.each([
-        ['telefonica.es (SEG delante, buzones en M365)', telefonica, 'cloud', 'm365'],
-        ['inditex.com (tenant M365 + ASN propio)', inditex, 'hybrid', 'm365'],
-        ['congreso.es (tenant M365 + autodiscover propio)', congreso, 'hybrid', 'm365'],
-        ['mercadona.es (ASN propio, sin tenant)', mercadona, 'on_premise', 'own'],
-        ['csic.es (MX propio + autodiscover propio)', csic, 'on_premise', 'own'],
-        ['ugr.es (sin señales)', ugr, 'undetermined', 'unknown'],
-        ['cabify.com (Google Workspace)', cabify, 'cloud', 'google']
+        ['operadora.example (SEG delante, buzones en M365)', operadora, 'cloud', 'm365'],
+        ['grupomoda.example (tenant M365 + ASN propio)', grupomoda, 'hybrid', 'm365'],
+        ['institucion.example (tenant M365 + autodiscover propio)', institucion, 'hybrid', 'm365'],
+        ['tiendas.example (ASN propio, sin tenant)', tiendas, 'on_premise', 'own'],
+        ['centro.example (MX propio + autodiscover propio)', centro, 'on_premise', 'own'],
+        ['universidad.example (sin señales)', universidad, 'undetermined', 'unknown'],
+        ['movilidad.example (Google Workspace)', movilidad, 'cloud', 'google']
     ])('%s', (_label, signals, kind, platform) => {
         const r = classifyMailHosting(signals);
         expect(r.kind).toBe(kind);
@@ -93,20 +93,20 @@ describe('classifyMailHosting — verdad-terreno medida en vivo', () => {
     });
 
     it('extrae el tenant de M365 del CNAME de DKIM', () => {
-        expect(classifyMailHosting(inditex).tenant).toBe('grupoinditex.onmicrosoft.com');
-        expect(classifyMailHosting(congreso).tenant).toBe('congresoes.onmicrosoft.com');
+        expect(classifyMailHosting(grupomoda).tenant).toBe('grupomodacorp.onmicrosoft.com');
+        expect(classifyMailHosting(institucion).tenant).toBe('institucioncorp.onmicrosoft.com');
     });
 
     it('un tenant visto en dos selectores cuenta UNA vez (es el mismo hecho)', () => {
-        // inditex publica selector1 y selector2 hacia el mismo tenant. Contarlos como
+        // grupomoda publica selector1 y selector2 hacia el mismo tenant. Contarlos como
         // evidencia independiente inflaría la confianza sin aportar información nueva.
-        const r = classifyMailHosting(inditex);
+        const r = classifyMailHosting(grupomoda);
         const tenantSignals = r.evidence.filter(e => e.signal === 'dkim_tenant_m365');
         expect(tenantSignals).toHaveLength(1);
     });
 
     it('la confianza de un híbrido no supera la de su mitad más débil', () => {
-        const r = classifyMailHosting(congreso);
+        const r = classifyMailHosting(institucion);
         expect(r.kind).toBe('hybrid');
         expect(r.confidence).toBeLessThanOrEqual(0.9);
     });
@@ -115,7 +115,7 @@ describe('classifyMailHosting — verdad-terreno medida en vivo', () => {
 describe('classifyMailHosting — reglas negativas (falsos positivos que NO debe cometer)', () => {
     it('la ausencia de autodiscover NO es indicio de servidor propio', () => {
         // autodiscover es un protocolo de Microsoft: Google Workspace no lo publica nunca.
-        const r = classifyMailHosting(cabify);
+        const r = classifyMailHosting(movilidad);
         expect(r.kind).toBe('cloud');
         expect(r.evidence.some(e => e.signal.startsWith('autodiscover_own'))).toBe(false);
         expect(r.notes.map(n => n.key)).toContain('no_autodiscover');
@@ -123,9 +123,9 @@ describe('classifyMailHosting — reglas negativas (falsos positivos que NO debe
 
     it('un SEG en el MX no decide dónde están los buzones, y se avisa de ello', () => {
         // Mismo gateway delante, veredictos opuestos: esa es justo la razón del módulo.
-        expect(classifyMailHosting(telefonica).kind).toBe('cloud');
-        expect(classifyMailHosting(mercadona).kind).toBe('on_premise');
-        expect(classifyMailHosting(telefonica).notes.map(n => n.key)).toContain('seg_fronting');
+        expect(classifyMailHosting(operadora).kind).toBe('cloud');
+        expect(classifyMailHosting(tiendas).kind).toBe('on_premise');
+        expect(classifyMailHosting(operadora).notes.map(n => n.key)).toContain('seg_fronting');
     });
 
     it('una IP detrás de un CDN NO se lee como infraestructura propia', () => {
@@ -184,10 +184,10 @@ describe('classifyMailHosting — reglas negativas (falsos positivos que NO debe
 
     it('un certificado en CT nunca sostiene solo un veredicto', () => {
         const r = classifyMailHosting({
-            domain: 'ugr.es',
+            domain: 'universidad.example',
             mxIds: [{ host: 'mxb.pphosted.com', type: 'seg', name: 'Proofpoint' }],
             autodiscover: { cname: null, ips: [], status: 'nxdomain' },
-            ctHostnames: ['owa.ugr.es', 'webmail.ugr.es']
+            ctHostnames: ['owa.universidad.example', 'webmail.universidad.example']
         });
         expect(r.kind).toBe('undetermined');
     });
@@ -218,7 +218,7 @@ describe('classifyMailHosting — otros casos', () => {
     });
 
     it('un PTR de línea fija de cliente cuenta como señal débil', () => {
-        const r = classifyMailHosting(inditex);
+        const r = classifyMailHosting(grupomoda);
         expect(r.evidence.some(e => e.signal === 'ptr_isp_static')).toBe(true);
     });
 
@@ -242,14 +242,14 @@ describe('classifyMailHosting — otros casos', () => {
 
 describe('asnMatchesBrand', () => {
     it('reconoce el ASN de la propia empresa', () => {
-        expect(asnMatchesBrand('AS_INDITEX - INDUSTRIA DE DISENO TEXTIL, ES', 'inditex.com')).toBe(true);
-        expect(asnMatchesBrand('ASMERCADONA - Mercadona S.A, ES', 'mercadona.es')).toBe(true);
+        expect(asnMatchesBrand('AS_GRUPOMODA - GRUPO MODA, ES', 'grupomoda.example')).toBe(true);
+        expect(asnMatchesBrand('ASTIENDAS - Tiendas S.A, ES', 'tiendas.example')).toBe(true);
     });
 
     it('no empareja el ASN de un operador ajeno', () => {
-        // Contraejemplo real: csic.es anuncia desde RedIRIS, no desde un ASN propio.
-        expect(asnMatchesBrand('RedIRIS - Entidad Publica Empresarial Red.es, ES', 'csic.es')).toBe(false);
-        expect(asnMatchesBrand('COLT - COLT Technology Services Group Limited, GB', 'congreso.es')).toBe(false);
+        // Contraejemplo real: centro.example anuncia desde RedIRIS, no desde un ASN propio.
+        expect(asnMatchesBrand('RedIRIS - Entidad Publica Empresarial Red.es, ES', 'centro.example')).toBe(false);
+        expect(asnMatchesBrand('COLT - COLT Technology Services Group Limited, GB', 'institucion.example')).toBe(false);
     });
 
     it('rechaza etiquetas cortas o genéricas, que emparejarían por casualidad', () => {
@@ -259,8 +259,8 @@ describe('asnMatchesBrand', () => {
     });
 
     it('tolera entradas vacías', () => {
-        expect(asnMatchesBrand(null, 'inditex.com')).toBe(false);
-        expect(asnMatchesBrand('AS_INDITEX', '')).toBe(false);
+        expect(asnMatchesBrand(null, 'grupomoda.example')).toBe(false);
+        expect(asnMatchesBrand('AS_GRUPOMODA', '')).toBe(false);
     });
 });
 
@@ -277,14 +277,14 @@ describe('hostingLevel', () => {
 
 describe('classifyMailHosting — ramas de desempate', () => {
     it('si autodiscover ya resolvió a la nube, sus IPs no fabrican una pata on-premise', () => {
-        // Riesgo real: telefonica.es apunta autodiscover a Microsoft, pero si alguna de
-        // esas IPs cayera en un ASN llamado "TELEFONICA", el emparejamiento por marca
+        // Riesgo real: operadora.example apunta autodiscover a Microsoft, pero si alguna de
+        // esas IPs cayera en un ASN llamado "OPERADORA", el emparejamiento por marca
         // inventaría un híbrido que no existe. El extremo está en la nube: punto.
         const r = classifyMailHosting({
-            domain: 'telefonica.es',
+            domain: 'operadora.example',
             mxIds: [],
             autodiscover: { cname: 'autodiscover.outlook.com', ips: ['1.2.3.4'], status: 'ok' },
-            ipIntel: { '1.2.3.4': { ip: '1.2.3.4', asn: '3352', asName: 'TELEFONICA DE ESPANA', ptr: 'algo.telefonica.es' } }
+            ipIntel: { '1.2.3.4': { ip: '1.2.3.4', asn: '3352', asName: 'OPERADORA DE EJEMPLO', ptr: 'algo.operadora.example' } }
         });
         expect(r.kind).toBe('cloud');
         expect(r.evidence.some(e => e.signal.startsWith('autodiscover_own'))).toBe(false);
@@ -417,8 +417,8 @@ describe('classifyMailHosting: tenant de Microsoft Entra (v5.2)', () => {
     });
 
     it('NO suma confianza a buzones confirmados en Google Workspace ni en otro proveedor distinto de Microsoft', () => {
-        const googleSin = classifyMailHosting(cabify);
-        const googleCon = classifyMailHosting({ ...cabify, entraTenant: tenant });
+        const googleSin = classifyMailHosting(movilidad);
+        const googleCon = classifyMailHosting({ ...movilidad, entraTenant: tenant });
         expect(googleCon.platform).toBe('google');
         expect(googleCon.confidence).toBe(googleSin.confidence);
         expect(googleCon.evidence.some(e => e.signal === 'entra_tenant')).toBe(false);

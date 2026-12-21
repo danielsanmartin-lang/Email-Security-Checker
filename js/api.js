@@ -1,5 +1,6 @@
 import { parseMTASTSPolicy, validateMTASTSPolicy, extractTxtValue, parseDMARC } from './parsers.js';
-import { getSettings, resolverChain } from './settings.js';
+import { getSettings, resolverChain, APP_SERVICE_URL } from './settings.js';
+import { decodeDnsMessage } from './dnsWire.js';
 import { isValidDomain, extractRootDomain, isSameOrSubdomain, abortError, isAbortError, swallow, timeoutSignal } from './utils.js';
 import { treeWalkTargets, selectOrgDomain } from './dmarc.js';
 import { lookalikeOwnershipReason, ownershipLinks, extractDmarcReportAddrs, extractVerificationTokens, isDeliverableMx } from './lookalike.js';
@@ -64,9 +65,9 @@ const DNS_CONCLUSIVE_STATUSES = [0, 3];
 const DNS_RCODE_SERVFAIL = 2;
 
 // Un análisis completo dispara ~120 consultas DoH. Sin límite salían en picos de 40
-// simultáneas, y los servidores autoritativos frágiles (medido en worldnic.com, que
-// sirve gruporamos.com) responden SERVFAIL a una parte aleatoria de la ráfaga. El
-// resolver público reenvía ese SERVFAIL y la consulta se pierde aunque el registro
+// simultáneas, y los servidores autoritativos frágiles (medido en worldnic.com) responden
+// SERVFAIL a una parte aleatoria de la ráfaga. El resolver público reenvía ese SERVFAIL y
+// la consulta se pierde aunque el registro
 // exista. Con un tope bajo POR ZONA, la misma zona responde a todo.
 //
 // El tope es por zona y no global porque lo que protege es a los autoritativos de UNA
@@ -202,13 +203,13 @@ function _sleep(ms, signal) {
     });
 }
 
-async function _fetchDoH(url, headers) {
+async function _fetchDoH({ url, headers, wire }) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), DNS_TIMEOUT);
     try {
         const res = await fetch(url, { headers, signal: controller.signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return await res.json();
+        return wire ? decodeDnsMessage(await res.arrayBuffer()) : await res.json();
     } finally {
         clearTimeout(timeoutId);
     }
@@ -232,7 +233,7 @@ async function _resolveDNS(name, type) {
         if (servfails >= 2) break;
         let candidate;
         try {
-            candidate = await _fetchDoH(provider.url, provider.headers);
+            candidate = await _fetchDoH(provider);
         } catch (e) {
             console.warn('%s DoH failed for %s (%s)', provider.label, name, type, e);
             continue;
@@ -1439,7 +1440,6 @@ export async function getEntraTenant(domain, opts = {}) {
 // Puente propio (Cloudflare Worker, worker/realm.js) hacia el servicio de Microsoft que
 // dice cómo inicia sesión un dominio. Microsoft no envía CORS en ese servicio, así que el
 // navegador no puede leerlo directamente.
-export const IDENTITY_SERVICE_URL = 'https://esc-realm.daniel-sanmartin.workers.dev';
 const IDENTITY_TIMEOUT = 5000;
 
 /**
@@ -1454,7 +1454,7 @@ export async function getIdentityRealm(domain, opts = {}) {
     if (!isValidDomain(domain)) return { status: 'unavailable' };
     const timeout = timeoutSignal(IDENTITY_TIMEOUT, opts.signal);
     try {
-        const res = await fetch(`${IDENTITY_SERVICE_URL}/realm?domain=${encodeURIComponent(domain)}`, {
+        const res = await fetch(`${APP_SERVICE_URL}/realm?domain=${encodeURIComponent(domain)}`, {
             signal: timeout.signal,
             credentials: 'omit',
             referrerPolicy: 'no-referrer'
@@ -1511,8 +1511,8 @@ async function getASName(asn, opts = {}) {
  * Perfila una IP: a qué ASN pertenece, de quién es ese ASN y qué PTR tiene.
  *
  * El ASN es la señal más fuerte de infraestructura propia: cuando una empresa
- * anuncia sus propios rangos, el ASN lleva literalmente su nombre (AS_INDITEX,
- * ASMERCADONA). Se usa el mapeo IP→ASN de Team Cymru, que se sirve por DNS y por
+ * anuncia sus propios rangos, el ASN lleva literalmente su nombre (AS_GRUPOMODA,
+ * ASTIENDAS). Se usa el mapeo IP→ASN de Team Cymru, que se sirve por DNS y por
  * tanto funciona igual que cualquier otra consulta de la herramienta.
  *
  * Degrada con elegancia: si Cymru no responde (algunos resolvers corporativos lo

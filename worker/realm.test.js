@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import worker, { handleRequest, normalizeDomain, trimRealm } from './realm.js';
+import worker, { handleRequest, lookupCt, normalizeDomain, trimRealm } from './realm.js';
 
 const APP = 'https://danielsanmartin-lang.github.io';
 const req = (path, { method = 'GET', origin = APP } = {}) =>
@@ -70,13 +70,31 @@ describe('handleRequest', () => {
         expect(called).toContain('nobody%40adobe.com');
     });
 
-    it('no da CORS a otros orígenes, pero sí al servidor local de desarrollo', async () => {
-        const evil = await handleRequest(req('/realm?domain=a.com', { origin: 'https://evil.example' }), { fetchImpl: upstream(FEDERATED) });
-        expect(evil.headers.get('Access-Control-Allow-Origin')).toBeNull();
-        const local = await handleRequest(req('/realm?domain=a.com', { origin: 'http://localhost:8080' }), { fetchImpl: upstream(FEDERATED) });
+    it('solo responde a la app publicada y al servidor local de desarrollo', async () => {
+        const fetchImpl = upstream(FEDERATED);
+        for (const origin of ['https://evil.example', 'https://danielsanmartin-lang.github.io.evil.example', null]) {
+            for (const path of ['/realm?domain=a.com', '/ct?domain=a.com']) {
+                const res = await handleRequest(req(path, { origin }), { fetchImpl });
+                expect(res.status).toBe(403);
+                expect(res.headers.get('Access-Control-Allow-Origin')).toBeNull();
+            }
+        }
+        expect(fetchImpl).not.toHaveBeenCalled();
+        const local = await handleRequest(req('/realm?domain=a.com', { origin: 'http://localhost:8080' }), { fetchImpl });
+        expect(local.status).toBe(200);
         expect(local.headers.get('Access-Control-Allow-Origin')).toBe('http://localhost:8080');
-        const none = await handleRequest(req('/realm?domain=a.com', { origin: null }), { fetchImpl: upstream(FEDERATED) });
-        expect(none.headers.get('Access-Control-Allow-Origin')).toBeNull();
+    });
+
+    it('con el tope por IP agotado responde 429 sin consultar a nadie', async () => {
+        const fetchImpl = upstream(FEDERATED);
+        const limiter = { limit: vi.fn(async () => ({ success: false })) };
+        const request = req('/realm?domain=a.com');
+        request.headers.set('CF-Connecting-IP', '192.0.2.7');
+        const res = await handleRequest(request, { fetchImpl, limiter });
+        expect(res.status).toBe(429);
+        expect(res.headers.get('Access-Control-Allow-Origin')).toBe(APP);
+        expect(limiter.limit).toHaveBeenCalledWith({ key: '192.0.2.7' });
+        expect(fetchImpl).not.toHaveBeenCalled();
     });
 
     it('responde al preflight y rechaza otros métodos, rutas y dominios', async () => {
@@ -119,5 +137,60 @@ describe('handleRequest', () => {
         } finally {
             globalThis.fetch = original;
         }
+    });
+});
+
+describe('/ct (Certificate Transparency)', () => {
+    const CRT = [
+        { name_value: 'WWW.a.com\nmail.a.com', common_name: 'a.com', not_before: '2026-10-01T00:00:00', not_after: '2026-12-30T00:00:00', issuer_name: 'C=US, O="DigiCert, Inc.", CN=X' },
+        { name_value: 'mail.a.com', common_name: null, not_before: '2019-03-01T00:00:00', not_after: '2019-05-30T00:00:00', issuer_name: 'CN=Solo CN' }
+    ];
+    const SPOTTER = [{ dns_names: ['owa.a.com'], not_before: '2026-11-01T00:00:00Z', not_after: '2027-01-30T00:00:00Z', issuer: { friendly_name: 'Let\'s Encrypt' } }];
+    // Un cuerpo por fuente; un número es un error HTTP.
+    const sources = ({ crt, spotter }) => vi.fn(async (url) => {
+        const body = String(url).includes('crt.sh') ? crt : spotter;
+        return typeof body === 'number' ? new Response('', { status: body }) : new Response(JSON.stringify(body));
+    });
+    const hosts = (f) => f.mock.calls.map(([u]) => new URL(u).host);
+
+    it('sin clave usa solo crt.sh y devuelve los nombres, sin repetir', async () => {
+        const fetchImpl = sources({ crt: CRT, spotter: SPOTTER });
+        const res = await handleRequest(req('/ct?domain=A.com'), { fetchImpl });
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ domain: 'a.com', names: ['www.a.com', 'mail.a.com', 'a.com'] });
+        expect(hosts(fetchImpl)).toEqual(['crt.sh']);
+        expect(new URL(fetchImpl.mock.calls[0][0]).searchParams.get('q')).toBe('%.a.com');
+    });
+
+    it('con clave pregunta antes a Certspotter, y a crt.sh si falla o viene vacío', async () => {
+        const ok = sources({ crt: CRT, spotter: SPOTTER });
+        expect((await lookupCt('a.com', false, { fetchImpl: ok, certspotterKey: 'k' })).names).toEqual(['owa.a.com']);
+        expect(ok.mock.calls[0][1].headers.Authorization).toBe('Bearer k');
+        for (const spotter of [429, []]) {
+            const f = sources({ crt: CRT, spotter });
+            expect((await lookupCt('a.com', false, { fetchImpl: f, certspotterKey: 'k' })).names).toContain('mail.a.com');
+            expect(hosts(f)).toEqual(['api.certspotter.com', 'crt.sh']);
+        }
+    });
+
+    it('exact: certificados del más reciente al más antiguo y desde cuándo los hay', async () => {
+        const fetchImpl = sources({ crt: [...CRT].reverse(), spotter: SPOTTER });
+        const body = await lookupCt('a.com', true, { fetchImpl, certspotterKey: 'k' });
+        expect(body.certs.map(c => c.issuer)).toEqual(['DigiCert, Inc.', 'Solo CN']);
+        expect(body.firstSeen).toBe('2019-03-01T00:00:00');
+        // Certspotter no guarda el historial: sin fecha del primero.
+        const sinCrt = await lookupCt('a.com', true, { fetchImpl: sources({ crt: 502, spotter: SPOTTER }), certspotterKey: 'k' });
+        expect(sinCrt).toEqual({ domain: 'a.com', certs: [{ notBefore: '2026-11-01T00:00:00Z', notAfter: '2027-01-30T00:00:00Z', issuer: 'Let\'s Encrypt' }], firstSeen: null });
+    });
+
+    it('si no contesta ninguna fuente es 502 y no se cachea; "sin certificados" sí es una respuesta', async () => {
+        const cache = { match: vi.fn(async () => undefined), put: vi.fn() };
+        expect((await handleRequest(req('/ct?domain=a.com'), { fetchImpl: sources({ crt: 502 }), cache })).status).toBe(502);
+        expect((await handleRequest(req('/ct?domain=a.com'), { fetchImpl: sources({ crt: { error: 'x' } }), cache })).status).toBe(502);
+        expect(cache.put).not.toHaveBeenCalled();
+        const empty = await handleRequest(req('/ct?domain=a.com'), { fetchImpl: sources({ crt: [] }), cache });
+        expect(await empty.json()).toEqual({ domain: 'a.com', names: [] });
+        // Y se cachea menos tiempo que una respuesta con datos.
+        expect(empty.headers.get('Cache-Control')).toBe('public, max-age=3600');
     });
 });

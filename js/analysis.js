@@ -6,6 +6,7 @@ import { getMX, getSPF, discoverDmarcPolicy, getDKIM, getBIMI, getSPFLookupTree,
 import { analyze, calculateScoreAndFindings, identifyTXTVerifications, identifyNSProvider, analyzeTLSRPT, reclassifyMailHosting } from './analyzer.js';
 import { KB } from './knowledge.js';
 import { generateLookalikes, extractDmarcReportAddrs, extractVerificationTokens } from './lookalike.js';
+import { applyOwnMarks } from './ownLookalikes.js';
 import { getCtNames, markLookalikeCertChecks, checkLookalikeCerts } from './ct.js';
 import { markLookalikeAgeChecks, checkLookalikeAges } from './rdap.js';
 import { selectMailSubdomains } from './mailSubdomains.js';
@@ -214,7 +215,8 @@ export async function performAnalysis(domain, dkimSelector = null, { onStep = ()
             // Los que se van a mirar en CT y en RDAP salen ya marcados como "comprobando".
             markLookalikeCertChecks(lookalike);
             markLookalikeAgeChecks(lookalike);
-            return lookalike;
+            lookalike.base = baseDomain;
+            return applyOwnMarks(lookalike);
         }).catch((err) => {
             if (!isAbortError(err)) console.warn('Lookalike search failed:', err);
             return null;

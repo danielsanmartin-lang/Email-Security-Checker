@@ -84,7 +84,7 @@ describe('primaryResolverOrigin (preconnect)', () => {
     it('el origen del resolver que se usará primero', () => {
         expect(primaryResolverOrigin()).toBe('https://dns.google');
         saveSettings({ resolver: 'quad9' });
-        expect(primaryResolverOrigin()).toBe('https://dns.quad9.net:5053');
+        expect(primaryResolverOrigin()).toBe('https://dns.quad9.net');
         saveSettings({ resolver: 'custom', customResolverUrl: 'https://dns.interno.local/resolve?x=1' });
         expect(primaryResolverOrigin()).toBe('https://dns.interno.local');
     });

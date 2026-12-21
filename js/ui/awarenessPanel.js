@@ -5,6 +5,7 @@ import { detectFromHeaders } from '../headerAnalyzer.js';
 import { getSettings } from '../settings.js';
 import { translations } from '../i18n.js';
 import { getLanguage } from '../lang.js';
+import { vendorNote } from '../viewmodel.js';
 
 // Devuelve SafeHtml. Ojo con volver a plantillas planas aquí: v.displayName, e.value
 // y v.notes vienen del DNS del dominio auditado (la evidencia generic_dkim_probe lleva
@@ -52,10 +53,10 @@ function buildAwarenessCard(v, t) {
                     <span class="awareness-evidence-pill__value">${e.value}</span>
                 </span>`)}
             </div>
-            ${v.notes ? html`
+            ${vendorNote(v, t) ? html`
             <div class="awareness-vendor-notes">
                 <span class="awareness-vendor-notes__label">${t.awareness_vendor_notes || 'Notes'}: </span>
-                <span class="awareness-vendor-notes__text">${v.notes}</span>
+                <span class="awareness-vendor-notes__text">${vendorNote(v, t)}</span>
             </div>` : raw('')}
         </div>
     </div>`;
@@ -71,7 +72,7 @@ export function renderAwarenessVendors(result, lang, t) {
     // Badge. Antes solo contaba detecciones confirmadas, así que un dominio con tres
     // señales indirectas listadas justo debajo se rotulaba "Sin evidencia DNS" y se
     // contradecía a sí mismo. Y un sondeo que falló a medias no es lo mismo que un
-    // sondeo limpio sin resultados: en preventa, un "no usa nada" falso es el error caro.
+    // sondeo limpio sin resultados: un "no usa nada" falso es el error caro.
     const badge = document.getElementById('awareness-badge');
     if (badge) {
         const ambar = () => {
@@ -88,10 +89,10 @@ export function renderAwarenessVendors(result, lang, t) {
             badge.textContent = '...';
             badge.style.cssText = '';
         } else if (result.detectedVendors && result.detectedVendors.length > 0) {
-            badge.textContent = `${result.detectedVendors.length} ${t.awareness_badge_detected}`;
+            badge.textContent = `${result.detectedVendors.length} ${result.detectedVendors.length === 1 ? t.awareness_badge_detected_one : t.awareness_badge_detected}`;
             ambar();
         } else if (result.indirectSignals && result.indirectSignals.length > 0) {
-            badge.textContent = `${result.indirectSignals.length} ${t.awareness_badge_indirect}`;
+            badge.textContent = `${result.indirectSignals.length} ${result.indirectSignals.length === 1 ? t.awareness_badge_indirect_one : t.awareness_badge_indirect}`;
             apagado();
         } else if (result.dnsIncomplete) {
             badge.textContent = t.awareness_badge_incomplete;
@@ -174,7 +175,7 @@ export function renderAwarenessVendors(result, lang, t) {
         out += html`<div class="awareness-notes-section" style="margin-top:14px;">
             <div class="awareness-evidence-label" style="margin-bottom:6px;">${t.awareness_notes_title || 'Notes'}</div>
             <ul class="awareness-notes-list">
-                ${result.notes.filter(n => !n.includes('Microsoft Attack Simulation')).map(n => html`<li>${n}</li>`)}
+                ${[t.awareness_note_ct, t.awareness_note_direct].map(n => html`<li>${n}</li>`)}
             </ul>
         </div>`;
     }

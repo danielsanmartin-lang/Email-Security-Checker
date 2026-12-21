@@ -1518,8 +1518,8 @@ const SCORE_CHECKS = Object.entries({
         }
         const policy = result.mtaSts.policy || {};
         // mode: testing es una política VÁLIDA (RFC 8461 §5) que aún no se aplica: solo
-        // genera informes TLS-RPT. Presentarla como "inválida" era una afirmación falsa ante
-        // el prospecto. No suma, pero tampoco resta; y un MX sin cubrir aún no rompe nada,
+        // genera informes TLS-RPT. Presentarla como "inválida" era una afirmación falsa.
+        // No suma, pero tampoco resta; y un MX sin cubrir aún no rompe nada,
         // así que se avisa sin penalizar.
         const wellFormedNotEnforced = policy.validationReason === 'mode_not_enforce' && policy.httpStatus === 200;
         if (wellFormedNotEnforced && policy.mode === 'testing') {

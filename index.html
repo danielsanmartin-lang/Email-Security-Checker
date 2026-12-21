@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Email Security Checker</title>
-    <meta name="description" content="Auditoría de seguridad de correo: analiza SPF, DMARC, DKIM, BIMI, MTA-STS, TLS-RPT, DANE y DNSSEC de cualquier dominio e identifica su pila de email. Sin backend: todo ocurre en el navegador.">
+    <meta name="description" content="Auditoría de seguridad de correo: analiza SPF, DMARC, DKIM, BIMI, MTA-STS, TLS-RPT, DANE y DNSSEC de cualquier dominio e identifica su pila de email. El análisis se hace en el navegador.">
     <meta name="theme-color" content="#0f172a">
 
     <!-- Política de seguridad de contenidos.
@@ -23,7 +23,7 @@
          · frame-ancestors NO se incluye: los navegadores lo ignoran cuando llega por
            <meta> (solo vale como cabecera HTTP). Para impedir el embebido hace falta
            configurarlo en el servidor que sirva la app. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' https://dns.google https://cloudflare-dns.com https://dns.quad9.net:5053 https://crt.sh https://api.certspotter.com https://login.microsoftonline.com https://esc-realm.daniel-sanmartin.workers.dev https://api.allorigins.win https:; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' https://dns.google https://cloudflare-dns.com https://dns.quad9.net https://crt.sh https://api.certspotter.com https://login.microsoftonline.com https://esc-realm.daniel-sanmartin.workers.dev https://api.allorigins.win https:; base-uri 'none'; form-action 'none'">
     <!-- Sin Referer en ninguna petición saliente: ni los resolvers, ni los CT logs ni los
          servidores del dominio auditado necesitan saber desde qué página se consulta. -->
     <meta name="referrer" content="no-referrer">
@@ -175,8 +175,7 @@
                                 placeholder="Selector DKIM (Opcional, ej. google, s1, mail)" autocomplete="off"
                                 spellcheck="false">
                         </div>
-                        <button type="button" id="dkim-info-btn" data-i18n="dkim_info_btn"
-                            style="background: white; color: black; border: 1px solid #d1d5db; border-radius: 6px; padding: 6px 12px; font-size: 12px; cursor: pointer; font-weight: 500;">
+                        <button type="button" class="copy-inline-btn" id="dkim-info-btn" data-i18n="dkim_info_btn">
                             ¿Qué es un Selector DKIM?
                         </button>
                     </div>
@@ -758,6 +757,7 @@
                         <!-- Raw SPF record -->
                     </div>
                     <div class="panel__body">
+                        <div class="lookalike-table-wrap">
                         <table class="spf-table" id="spf-table">
                             <thead>
                                 <tr>
@@ -771,6 +771,7 @@
                             <tbody id="spf-table-body">
                             </tbody>
                         </table>
+                        </div>
                     </div>
                     <!-- SPF Services Summary -->
                     <div class="panel__footer" id="spf-services-summary">
@@ -865,7 +866,7 @@
                 </div>
 
                 <!-- Reputation Panel -->
-                <div class="panel" id="panel-reputation">
+                <div class="panel panel--full" id="panel-reputation">
                     <div class="panel__header">
                         <div class="panel__title-row">
                             <div class="panel__icon panel__icon--reputation">
@@ -896,7 +897,7 @@
                                     <path d="M9 12l2 2 4-4" />
                                 </svg>
                             </div>
-                            <h3 class="panel__title" data-i18n="panel_advanced_dns_title">DNS Avanzado (ICES Detection)</h3>
+                            <h3 class="panel__title" data-i18n="panel_advanced_dns_title">DNS avanzado (detección de ICES)</h3>
                         </div>
                     </div>
                     <div class="panel__body" id="advanced-dns-body">
@@ -909,7 +910,8 @@
         <!-- Footer -->
         <footer class="footer">
             <p data-i18n="footer_text">Email Security Checker — Consultas DNS en tiempo real vía DoH (DNS-over-HTTPS)</p>
-            <p class="footer__disclaimer" data-i18n="footer_disclaimer">Los datos se obtienen de registros DNS públicos. No se almacena ninguna información.</p>
+            <p class="footer__disclaimer" data-i18n="footer_disclaimer">Herramienta informativa. Los datos salen de fuentes públicas y pueden ser incompletos o estar desfasados.</p>
+            <button type="button" class="footer__link" id="privacy-btn" data-i18n="privacy_title">Privacidad y aviso</button>
         </footer>
     </div>
 
@@ -938,13 +940,13 @@
                             <option value="quad9">Quad9 (dns.quad9.net)</option>
                             <option value="custom" data-i18n="settings_resolver_custom">Propio (URL)</option>
                         </select>
-                        <p class="form-hint" data-i18n="settings_resolver_hint">El dominio analizado se envía al resolver elegido. Con uno propio no se usa ningún resolver público de respaldo.</p>
+                        <p class="form-hint" data-i18n="settings_resolver_hint">El dominio analizado se envía al resolver elegido y, si falla, a los otros públicos. Con uno propio no hay respaldo público, pero el dominio sigue llegando a los demás servicios (Microsoft y registros de certificados).</p>
                     </div>
                     <div class="form-group hidden" id="settings-custom-group">
                         <label for="settings-custom-url" data-i18n="settings_custom_url">URL del resolver propio (API JSON)</label>
                         <input type="url" id="settings-custom-url" class="search-input-wrapper search-input"
                             placeholder="https://dns.midominio.com/resolve">
-                        <p class="form-hint" data-i18n="settings_custom_url_hint">Debe añadirse también al connect-src del CSP en index.html, o el navegador bloqueará la consulta.</p>
+                        <p class="form-hint" data-i18n="settings_custom_url_hint">Tiene que ser una URL https que responda en formato JSON y permita peticiones desde esta página (CORS).</p>
                     </div>
                     <div class="form-group">
                         <label class="form-check">
@@ -970,9 +972,9 @@
                     <div class="form-group">
                         <label class="form-check">
                             <input type="checkbox" id="settings-identity">
-                            <span data-i18n="settings_identity">Consultar cómo inicia sesión el dominio en Microsoft 365</span>
+                            <span data-i18n="settings_identity">Usar el servicio propio de la app (Microsoft 365 y certificados)</span>
                         </label>
-                        <p class="form-hint" data-i18n="settings_identity_hint">Activado por defecto: el dominio auditado se envía al servicio propio de esta app (esc-realm.daniel-sanmartin.workers.dev), que pregunta a Microsoft; nunca a sus servidores. Dice si el inicio de sesión lo gestiona Microsoft o un proveedor como Okta o AD FS.</p>
+                        <p class="form-hint" data-i18n="settings_identity_hint">Activado por defecto: el dominio auditado y hasta 3 parecidos se envían a esc-realm.daniel-sanmartin.workers.dev, que pregunta a Microsoft y a los registros de certificados; nunca a sus servidores. Dice cómo se inicia sesión en Microsoft 365. Desactivado, los certificados se consultan desde tu navegador.</p>
                     </div>
                     <div class="form-group">
                         <label class="form-check">
@@ -1077,6 +1079,39 @@
         </div>
     </div>
 
+    <div id="privacy-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="privacy-title">
+        <div class="modal__overlay" id="privacy-overlay"></div>
+        <div class="modal__content" style="max-width: 650px;">
+            <div class="modal__header">
+                <h3 class="modal__title" id="privacy-title" data-i18n="privacy_title">Privacidad y aviso</h3>
+                <button class="modal__close" id="privacy-close" data-i18n-aria-label="close" aria-label="Cerrar">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18" />
+                        <line x1="6" y1="6" x2="18" y2="18" />
+                    </svg>
+                </button>
+            </div>
+            <div class="modal__body score-method">
+                <h4 data-i18n="privacy_about_h">Qué es esta página</h4>
+                <p data-i18n="privacy_about_p">Una herramienta gratuita e informativa, sin publicidad ni registro. Lee datos públicos sobre el correo de un dominio; no entra en ningún sistema ni prueba contraseñas. Los resultados son orientativos: no certifican que un dominio sea seguro ni acusan a nadie. Los nombres y marcas de terceros pertenecen a sus dueños, y esta página no está vinculada a ellos.</p>
+                <h4 data-i18n="privacy_sent_h">Qué sale de tu navegador</h4>
+                <p data-i18n="privacy_sent_p">Al analizar un dominio, tu navegador consulta estos servicios. Cada uno ve tu dirección IP y el nombre consultado, y aplica su propia política:</p>
+                <ul>
+                    <li data-i18n="privacy_sent_dns"><strong>DNS:</strong> Google por defecto, con Cloudflare y Quad9 de respaldo. Puedes elegir otro en Ajustes.</li>
+                    <li data-i18n="privacy_sent_ms"><strong>Microsoft:</strong> para saber si el dominio usa Microsoft 365. Se puede apagar.</li>
+                    <li data-i18n="privacy_sent_own"><strong>El servicio propio de la app, en Cloudflare:</strong> pregunta a Microsoft y a los registros de certificados. No registra las consultas; guarda la respuesta de cada dominio hasta 24 horas, sin asociarla a ti, y usa tu IP un momento para limitar el abuso. Se puede apagar.</li>
+                    <li data-i18n="privacy_sent_ct"><strong>crt.sh y Certspotter</strong> (certificados públicos), y <strong>la IANA y el registro de cada extensión</strong> (fecha de alta de dominios parecidos).</li>
+                    <li data-i18n="privacy_sent_bimi"><strong>El servidor del logotipo BIMI</strong>, que a veces es el de la empresa analizada. Se puede apagar.</li>
+                    <li data-i18n="privacy_sent_host"><strong>GitHub Pages</strong>, que aloja esta página.</li>
+                </ul>
+                <h4 data-i18n="privacy_kept_h">Qué se guarda</h4>
+                <p data-i18n="privacy_kept_p">No hay cookies ni analítica. Tus ajustes, el idioma, los servicios que añadas y los dominios que marques como propios se guardan solo en este navegador; se borran al borrar los datos del sitio. Los informes DMARC y las cabeceras que pegues no salen de tu equipo.</p>
+                <h4 data-i18n="privacy_contact_h">Contacto</h4>
+                <p data-i18n="privacy_contact_p">Para corregir un dato o preguntar algo, abre una incidencia en <a href="https://github.com/danielsanmartin-lang/Email-Security-Checker/issues" target="_blank" rel="noopener noreferrer">GitHub</a>. Es pública: no incluyas datos personales.</p>
+            </div>
+        </div>
+    </div>
+
     <div id="dkim-info-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="dkim-info-title">
         <div class="modal__overlay" id="dkim-info-overlay"></div>
         <div class="modal__content" style="max-width: 650px;">
@@ -1091,7 +1126,7 @@
                 </button>
             </div>
             <div class="modal__body"
-                style="font-size: 14px; line-height: 1.6; color: #ffffff; max-height: 75vh; overflow-y: auto; padding-right: 10px;">
+                style="font-size: 14px; line-height: 1.6; color: #ffffff;">
                 <h4 style="color: #ffffff; margin-top: 0; margin-bottom: 8px; font-size: 16px;" data-i18n="modal_dkim_q1">¿Qué es un Selector DKIM?</h4>
                 <p style="margin-bottom: 12px;" data-i18n="modal_dkim_p1"><strong>DKIM (DomainKeys Identified Mail)</strong> es una firma digital que valida que un correo realmente salió de tu servidor y no fue falsificado. Para verificar esta firma, los servidores de destino buscan una clave pública en tu DNS. El <em>selector</em> es el nombre o "etiqueta" que identifica a esa clave. Por ejemplo:</p>
                 <ul style="margin-bottom: 16px; padding-left: 20px;">

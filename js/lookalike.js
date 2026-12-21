@@ -247,7 +247,7 @@ function isSharedDmarcReporter(host) {
 /**
  * Direcciones `mailto:` de informes DMARC (rua/ruf) que NO pertenecen a agregadores
  * públicos compartidos. Si dos dominios envían sus informes DMARC al mismo buzón o al
- * mismo dominio de informes corporativo (p. ej. `dmarc@zepo.dev`), comparten propietario.
+ * mismo dominio de informes corporativo (p. ej. `dmarc@acme.dev`), comparten propietario.
  * @param {string[]} dmarcRecords TXT de _dmarc.<dominio>
  * @returns {string[]} direcciones normalizadas `local@dominio`
  */
@@ -397,17 +397,23 @@ export function classifyLookalike(lookalike = {}, baseline = {}) {
 // señales son públicas (DNS, RDAP, Certificate Transparency) y ninguna prueba intención:
 // un parecido puede ser de una empresa legítima con un nombre cercano.
 //
-//   high    — recibe correo y se registró hace menos de NEW_DOMAIN_DAYS días (rdap.js), o
-//             es un homoglifo, casi idéntico a la vista, que puede enviar correo
-//             autenticado
-//   medium  — recibe correo y puede enviarlo autenticado (buzones reales en un proveedor,
-//             o un SPF que autoriza servidores o servicios de envío); o, sin fecha de
-//             registro, su primer certificado es de hace menos de RECENT_CERT_DAYS días;
-//             o está aparcado pero se registró hace poco
+//   high    — puede enviar correo autenticado (buzones reales en un proveedor, o un SPF que
+//             autoriza servidores o servicios de envío) y además se registró hace menos de
+//             NEW_DOMAIN_DAYS días (rdap.js) o es un homoglifo, casi idéntico a la vista
+//   medium  — puede enviar correo autenticado, sin lo anterior; o se registró hace poco pero
+//             solo recibe, reenvía o aparca; o, sin fecha de registro, su primer certificado
+//             es de hace menos de RECENT_CERT_DAYS días
 //   low     — no recibe correo, o solo lo reenvía o lo aparca: se queda con lo que llegue
 //             mal dirigido, pero no puede escribir en nombre de nadie
-//   own     — vinculado al dominio auditado (registro defensivo, ver classifyLookalike)
+//   own     — vinculado al dominio auditado (registro defensivo, ver classifyLookalike) o
+//             marcado como propio por el usuario (ownLookalikes.js)
+//
+// Un dominio con más de ESTABLISHED_DOMAIN_DAYS días baja un nivel: los de fraude duran
+// semanas, y uno de hace años suele ser de otra organización con un nombre cercano.
 //   pending — falta la fecha de registro, que puede subirlo a alto
+
+export const ESTABLISHED_DOMAIN_YEARS = 5;
+const ESTABLISHED_DOMAIN_DAYS = ESTABLISHED_DOMAIN_YEARS * 365;
 
 // MX que solo reenvían el correo a otro buzón (servicios de reenvío y los de los
 // registradores) o que lo aparcan. Sin ellos, un MX desconocido cuenta como servidor.
@@ -467,6 +473,7 @@ export function lookalikeSpfSenders(spf, mxKind) {
  *          `reasons` en orden de peso, neutros de idioma (los traduce el viewmodel)
  */
 export function assessLookalikeRisk(f) {
+    if (f.markedOwn) return { level: 'own', reasons: [{ key: 'own_marked' }] };
     if (f.kind === 'own') {
         const key = f.ownReason === 'dmarc_shared' ? 'own_dmarc'
             : f.ownReason === 'txt_token' ? 'own_txt'
@@ -504,10 +511,12 @@ export function assessLookalikeRisk(f) {
     else if (age && age.status === 'unknown') reasons.push({ key: 'age_unknown' });
 
     let level;
+    const established = !!age && age.status === 'old' && age.days >= ESTABLISHED_DOMAIN_DAYS;
     if (mx.kind === 'parking') level = isNew ? 'medium' : 'low';
-    else if (isNew || homoglyph) level = 'high';
-    else if (canSend || firstCertRecent) level = 'medium';
-    else level = 'low';
+    else if (homoglyph) level = established ? 'medium' : 'high';
+    else if (isNew) level = canSend ? 'high' : 'medium';
+    else if (canSend) level = established ? 'low' : 'medium';
+    else level = firstCertRecent ? 'medium' : 'low';
     if (age && age.status === 'checking' && level !== 'high') level = 'pending';
     return { level, reasons };
 }

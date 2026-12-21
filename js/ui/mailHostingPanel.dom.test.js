@@ -48,10 +48,10 @@ describe('panel de proveedor: los dos ejes', () => {
             ...base,
             mailHosting: {
                 kind: 'hybrid', confidence: 0.85, level: 'alta', platform: 'm365',
-                tenant: 'grupoinditex.onmicrosoft.com', evidence: [], notes: [], incomplete: false
+                tenant: 'grupomodacorp.onmicrosoft.com', evidence: [], notes: [], incomplete: false
             }
         });
-        expect(el.textContent).toContain('grupoinditex.onmicrosoft.com');
+        expect(el.textContent).toContain('grupomodacorp.onmicrosoft.com');
         expect(el.textContent).toContain(t.mail_hosting_hybrid);
         // El híbrido no debe afirmar que el servidor local siga en uso.
         expect(el.textContent).toContain(t.mail_hosting_detail_hybrid);
@@ -63,12 +63,12 @@ describe('panel de proveedor: los dos ejes', () => {
             ...base,
             mailHosting: {
                 kind: 'on_premise', confidence: 0.9, level: 'alta', platform: 'own', tenant: null,
-                evidence: [{ signal: 'autodiscover_own_asn', value: 'ASMERCADONA - Mercadona S.A, ES', weight: 0.9 }],
+                evidence: [{ signal: 'autodiscover_own_asn', value: 'ASTIENDAS - Tiendas S.A, ES', weight: 0.9 }],
                 notes: [], incomplete: false
             }
         });
         expect(el.textContent).toContain(t.mh_signal_autodiscover_own_asn);
-        expect(el.textContent).toContain('ASMERCADONA');
+        expect(el.textContent).toContain('ASTIENDAS');
         expect(el.textContent).not.toContain('autodiscover_own_asn');
     });
 });
@@ -179,7 +179,7 @@ describe('informe exportado', () => {
         const { generateReportHTML } = await import('../export.js');
         const { state } = await import('../state.js');
         localStorage.setItem('lang', 'es');
-        state.currentDomain = 'inditex.com';
+        state.currentDomain = 'grupomoda.example';
         state.currentResult = {
             ...base,
             segList: [], icesList: [], spfServices: [], mxRecords: [], spfEntries: [],
@@ -187,14 +187,14 @@ describe('informe exportado', () => {
             scannedAt: new Date().toISOString(),
             mailHosting: {
                 kind: 'hybrid', confidence: 0.85, level: 'alta', platform: 'm365',
-                tenant: 'grupoinditex.onmicrosoft.com',
-                evidence: [{ signal: 'autodiscover_own_asn', value: 'AS_INDITEX', weight: 0.9 }],
+                tenant: 'grupomodacorp.onmicrosoft.com',
+                evidence: [{ signal: 'autodiscover_own_asn', value: 'AS_GRUPOMODA', weight: 0.9 }],
                 notes: [{ key: 'seg_fronting' }], incomplete: false
             }
         };
         const report = generateReportHTML().toString();
         expect(report).toContain(t.mail_hosting_hybrid);
-        expect(report).toContain('grupoinditex.onmicrosoft.com');
+        expect(report).toContain('grupomodacorp.onmicrosoft.com');
         expect(report).toContain(t.mh_signal_autodiscover_own_asn);
         expect(report).toContain(t.mail_hosting_disclaimer);
     });

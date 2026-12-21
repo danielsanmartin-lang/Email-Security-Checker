@@ -31,6 +31,11 @@ export function getCategoryLabel(svc, lang) {
     return byCat || catLabel || t.category_fallback || '';
 }
 
+/** Nota del fabricante en el idioma activo; el diccionario las trae en español. */
+export function vendorNote(v, t) {
+    return (v.notes && t.awareness_vendor_note_texts[v.vendor]) || v.notes || '';
+}
+
 /** Nombre del proveedor a mostrar (o "No identificado" traducido). */
 export function displayProvider(result, t) {
     if (result.providerIdentified === false) return t.unidentified_provider;
@@ -437,6 +442,7 @@ export function lookalikeRiskView(f, t, locale = 'es-ES') {
     const reasonText = (r) => {
         switch (r.key) {
             case 'own': return t.lookalike_own_hint;
+            case 'own_marked': return t.lookalike_own_marked_hint;
             case 'own_dmarc': return t.lookalike_own_dmarc_hint;
             case 'own_txt': return t.lookalike_own_txt_hint;
             case 'new': return fillVars(t.risk_reason_new, { ago: daysAgoText(t, r.days) });
