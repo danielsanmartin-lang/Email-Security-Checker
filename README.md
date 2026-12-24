@@ -2,55 +2,91 @@
 
 **English** · [Español](README.es.md)
 
-Email Security Audit
+**Find out how well a domain's email is protected, using only what it publishes to the world.**
 
-A browser-based tool that audits an organisation's email security from its public DNS alone. Enter a domain and it identifies the email provider, the secure email gateway (SEG) or Integrated Cloud Email Security (ICES) solution in front of it and any **security awareness / phishing simulation platform** in use, scores how well the domain is protected against spoofing, and flags lookalike domains. It is for anyone who needs a quick, discreet read of a third party's email set-up, such as a security consultant or an IT team: no sign-up, exportable reports, and an interface in English, Spanish and German.
+Type a domain and get a graded report in seconds: who runs its email, what filters it, whether anyone could send mail in its name, and which lookalike domains could be used against it. It works from public sources (DNS, certificate logs, domain registries), needs no sign-up and, by default, sends no analysis requests to the audited domain's own servers; the one exception is its BIMI logo, which you can turn off in Settings.
 
-🚀 **[TRY THE APP](https://danielsanmartin-lang.github.io/Email-Security-Checker/)**
+### 🚀 [Try the app](https://danielsanmartin-lang.github.io/Email-Security-Checker/)
+
+![Start screen: a single search box for the domain to analyse](docs/screenshots/home.webp)
+
+> The screenshots show a fictional company, `acme.example`, with simulated data. No real organisation appears in them.
 
 ---
 
-## 💡 Key features
+## 💡 What you get
 
-* **Real-time DNS analysis:** Queries MX, SPF, DMARC, DKIM, BIMI, MTA-STS, TLS-RPT, NS and **DNSSEC** records directly from the browser via DNS-over-HTTPS.
-* **Provider identification (SEGs/ICES):** Local knowledge base with more than 50 email service signatures (Microsoft 365, Google Workspace, Proofpoint, Mimecast, etc.).
-* **Mail hosting — cloud, hybrid or on-premises:** The MX shows who **filters** inbound mail, not where the mailboxes **live**: with a gateway in front (Proofpoint, Mimecast, Hornetsecurity…) the two answers differ. A separate axis answers the second question using `autodiscover`, the DKIM CNAME (which reveals the Microsoft 365 tenant), Team Cymru's IP→ASN mapping (when a company announces its own IP ranges, the ASN literally carries its name), the **Microsoft Entra tenant** (public OIDC discovery: ID and region, even with a gateway in front; it only corroborates, never decides) and the company's own mail host names (`owa.`, `webmail.`…) that appear in **public certificates**. Each verdict comes with its evidence and its confidence level, and **"not determinable" is a first-class result**: the tool says so when public DNS gives nothing more, rather than guessing. It does not affect the score: on-premises is not insecure per se.
-* **Awareness-Vendor Detector:** A dedicated module that detects security awareness and phishing simulation platforms (KnowBe4, Proofpoint SAT, Cofense, Hoxhunt, Barracuda PhishLine, etc.) from DNS signals, with a confidence score and structured evidence. It distinguishes **"has the vendor's gateway"** from **"uses the awareness module"** (product confirmation), and is enriched with two Certificate Transparency sources (crt.sh + Certspotter).
-* **Email header analysis:** Paste the headers of a simulated phishing email you have received and the tool identifies the vendor with **high confidence** from sending domains and proprietary X-headers (`X-PHISHTEST`, `X-Gophish-*`, `simulator.office.com`…). It covers **Microsoft Attack Simulation Training**, which leaves no trace in DNS. 100% local.
-* **Security assessment:** a **spoofing protection** grade (A+ to F, 0–100) with a level — Protected, Partial or Spoofable — and, separately, a **transport security** grade (or "Not applicable" if the domain does not receive email).
-* **In-depth authentication analysis:**
-  - **DMARC (RFC 9989/9990, DMARCbis)**: the **effective** policy (the one each generation of receivers applies during the transition), **test mode (`t=y`)**, `pct` (removed in RFC 9989, but still honoured by RFC 7489 receivers), subdomains (`sp`) and **non-existent subdomains (`np`)**, `psd`, **enforcement** in the sense of RFC 9989 §3.2.9, invalid values (which turn the record into `p=none`), `rua` destinations without `mailto:`, alignment (`adkim`/`aspf`) and **authorisation of external report destinations** (`_report._dmarc`, RFC 9990 §4).
-  - **DKIM**: validates **key strength** (RSA and **Ed25519**, RFC 8463), **revoked** keys (empty `p=`) and **test mode** (`t=y`). Accepts several comma-separated selectors. A missing DKIM record is not penalised (detection is *best-effort*, using common selectors).
-  - **SPF**: **PermError caused by an `include`/`redirect` whose target publishes no SPF** (the most common silent failure), counting of **void lookups** (RFC 7208 §4.6.4), mechanisms that are unreachable after `all`, multiple `all` mechanisms, length >255 characters, missing `all` and use of `ptr`.
-  - **MTA-STS**: **coverage of the real MX hosts by the policy's `mx:` list** (RFC 8461 §4.1, the failure that breaks delivery after a change of provider), `max_age` validation, `testing` mode (valid, but not enforced) and a **DNS-only** check that `mta-sts.<domain>` exists.
-  - **TLS-RPT**: checks that `rua` destinations are `mailto:` or `https:` (RFC 8460).
-  - **BIMI**: **VMC/CMC** certificate (`a=`), explicit opt-out (empty `l=`), a warning if the URL is not HTTPS, and **inheritance from the organisational domain** when the subdomain does not publish its own. Informational only: it does not count towards the score.
-  - **MTA-STS**: `max_age` validation (presence and recommended value, RFC 8461).
-  - **DNSSEC**: detects a signed zone (DNSKEY + `AD` flag), which protects the integrity of SPF/DMARC/DKIM.
-* **Reputation and blocklists (RBL):** Real-time check of the MX servers' IPs against global lists, interpreting the response codes (`listed` / `clean` / `inconclusive`), with a *best-effort* warning — many DNSBLs reject queries that arrive through public DoH resolvers.
-* **Exports:** Reports in Google Docs, Word (.doc) and PDF with the score, findings, SPF tree, detailed DMARC, **DNSSEC, DANE, SRV and external DMARC authorisation**. All three formats share a single content source (the PDF is generated from the same report as Word/Docs).
-* **Remediation records appendix:** the exported report ends with the DNS records that would leave the domain properly configured, ready to copy: the DMARC ladder up to `reject` (keeping the report destinations), the authorisation record an external report destination must publish, the corrected SPF (records merged, broken `include`s removed, `~all`, and the most expensive `include`s flattened if it goes over 10 lookups), MTA-STS (the TXT record and a policy file with the real MX hosts) and TLS-RPT. Anything that is only an example is marked as such.
-* **Fast, resilient DNS engine:** each query waits only for what it needs (there are no stages), with a **priority queue, a per-zone cap and cancellation** (starting a new domain cancels whatever the previous one still had queued) and a cut-off after two SERVFAILs. Queries **degrade gracefully** (a transient failure does not bring down the whole analysis), **the DoH `Status` is validated** (SERVFAIL/REFUSED are told apart from "no records"), the **RFC 9989 §4.10 DNS Tree Walk** discovers the policy and the organisational domain (no Public Suffix List and no backend), **Null MX** (RFC 7505) is recognised, SPF lookups with a CIDR mask are counted correctly and in-flight queries are deduplicated.
-* **Input validation and clear errors:** **IDN → punycode** domain normalisation, tolerance of FQDNs with a trailing dot, format validation and distinct error messages (non-existent domain / no connection / **DNS resolution problem** / invalid format).
-* **Multilingual and accessible:** Full interface in Spanish, English and German, remembered via `localStorage`, with `<html lang>` and `aria-label` kept in sync, `aria-live` regions, form labels for screen readers, **keyboard-accessible tooltips** (focus, Escape, `aria-describedby`), modals with a focus trap and WCAG AA contrast.
-* **Progressive rendering:** The main results appear straight away; awareness, lookalike domains, subdomains with mail and the hosting refinement (which depend on CT logs or on many queries) fill in when they finish, without blocking the view.
+### A grade you can explain
 
-* **Email security posture (v5):** the ring measures what can be seen of the domain's email from the outside, on three weighted axes: **spoofing 60** (effective DMARC 50 / SPF 20 / DKIM 20 / reporting 10), **inbound filtering 25** (SEG on the MX or ICES: 100; ICES seen only through a TXT token: 85; gateway with an MX that bypasses it: 75; native filtering only, or an unidentified MX: 65) and **transport 15** (MTA-STS 40 / TLS-RPT 15 / DNSSEC 25 / DANE 20). Each axis has its own pill on the card ("Filtering: Reinforced · Proofpoint"). An axis that does not apply (no MX) drops out of the average and the others share its weight. Without DMARC at enforcement the score cannot go above 45 (D), and A+ requires fully verified spoofing protection. The grades are **calibrated against 61 large-company domains** (`scripts/calibrate.mjs`), and the card shows where the grade sits against that sample ("Better than 20% of a sample of 61 large companies"). The **"How is the grade calculated?"** button shows the working for the analysed domain, the points for each rule and why, the caps, what each grade means and what is reported without being scored, in all three languages. It does not measure how well the filtering actually works, or the human factor, and it says so.
-* **Sign-in and identity provider (v5.4):** whether Microsoft 365 sign-in for the domain is **managed** by Microsoft Entra ID or **federated** to another identity provider, and which one (Okta, Duo, AD FS, PingFederate, OneLogin…), straight from Microsoft's public sign-in discovery. The domain's own DNS adds what it publishes (`DirectFedAuthUrl`, `zoomadn`, `duo_sso_verification`). It also says what it cannot conclude: "managed" does not rule out another provider for other apps.
-* **Possible attacks it is exposed to (v5.4):** fixed rules turn what is known about the domain into the attacks that fit it — spoofing of its own domain or subdomains, fraud from lookalike domains, a fake sign-in page for the provider it actually uses, and lures for the services that verify the domain (e-signature, file sharing, Jira, meetings…) — each with its level and the evidence behind it. Not scored. Above the DMARC panel, a plain-language card says whether **anyone can send email as @domain**, with a practical example, how far it goes and how to close it.
-* **Lookalike domains (typosquatting):** in the background, up to 80 variants of the domain are generated (another TLD, a country in the name, homoglyphs, letters left out, swapped or repeated, a hyphen) and the tool checks which ones are registered and which ones **receive email**, the usual vector for payment fraud. Those that share MX or NS with the audited domain, or delegate SPF or DMARC reports to it, are marked as probably its own. The first 3 that receive email are looked up in the certificate logs, and for those that receive email the registration date is requested via RDAP. Not scored.
-  * **Risk verdict for each lookalike**, with fixed rules and the reasons on show (`assessLookalikeRisk`):
-    * **High:** can send authenticated email and was registered less than 90 days ago, or is a homoglyph that can send it.
-    * **Medium:** can send authenticated email, because it has mailboxes with a provider (Google, Microsoft, Zoho…) or an SPF record that authorises sending servers or services. It is also medium if, with no registration date available, its first certificate is less than 30 days old, or if it is parked and new.
-    * **Low:** does not receive email, or only forwards it (Namecheap, Porkbun, Cloudflare Email Routing, ImprovMX, Forward Email) or parks it.
-    * **Own:** linked to the audited domain.
+One score from 0 to 100 (A+ to F) built on three axes: **spoofing** (60%), **inbound filtering** (25%) and **transport** (15%). Every point is accounted for in the breakdown, and **How is the grade calculated?** shows the working for the domain on screen. The grades are calibrated against 61 large-company domains, so you can also see how the domain compares.
 
-    The panel and the report sort by risk, and the badge counts the high-risk lookalikes or, if there are none, the medium-risk ones. A lookalike registered for more than 5 years drops one level, and one that is new but cannot send is medium. You can mark a lookalike as your own; the mark stays in the browser. If any are high risk, a notice above the table (and in the report) suggests reviewing them, without accusing anyone. No signal proves intent: a lookalike may belong to a legitimate company with a similar name.
-* **Subdomains with mail:** of the names seen in public certificates, the tool queries those that look as if they send email (news., marketing., mail.…): their SPF, their MX and the DMARC policy that applies to them, either their own or the one inherited through `sp`. A `p=reject` with `sp=none` leaves precisely the newsletter subdomain open to spoofing. Not scored.
-* **Sending surface:** how many services authorised in the SPF record can send as the domain. Reported, not scored.
-* **DMARC aggregate report (RUA) viewer:** drop in a `.xml`, `.xml.gz` or `.zip` file and see who sends on behalf of the domain, in what volume and what percentage authenticates. Decompression and parsing happen **in the browser**, without uploading the file anywhere.
-* **Privacy settings:** choice of DoH resolver (Google / Cloudflare / Quad9 / your own), **opt-in** public CORS proxy, Microsoft tenant lookup (on, with a toggle) and a force-refresh button that bypasses the 5-minute cache.
-* **Installable (PWA), lightweight and with no third parties needed to render:** published bundled and minified (89 KB compressed on first load; languages, the report and the awareness detector are downloaded only when used), with a service worker that serves hashed assets from cache, self-hosted fonts and a declared CSP.
+![Overall grade with its findings, the breakdown by axis and the summary cards](docs/screenshots/overview.webp)
+
+### Who runs the email, and what protects it
+
+The MX record says who *filters* the mail, not where the mailboxes *live*. The app answers both questions separately, adds how people sign in to Microsoft 365, and looks for security awareness and phishing simulation platforms. Each verdict comes with its evidence, and when public data is not enough, it says so instead of guessing.
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screenshots/provider.webp" alt="Email provider panel: inbound filter, mailbox platform, hosting and sign-in"></td>
+    <td width="50%" valign="top"><img src="docs/screenshots/awareness.webp" alt="Security awareness detector with its confidence level, evidence and blind spots"></td>
+  </tr>
+</table>
+
+### The attacks that fit this organisation
+
+Fixed rules turn the findings into the attacks the domain is most exposed to: spoofing of its own name, fraud from a lookalike, a fake sign-in page for the provider it really uses, or lures based on the services it has verified. These are possibilities backed by evidence, not observed attacks.
+
+![Possible attacks, sorted by priority, each with its evidence](docs/screenshots/attacks.webp)
+
+### Lookalike domains, ranked by risk
+
+Up to 100 variants of the name are checked (other TLDs, homoglyphs, missing or swapped letters, typical fraud affixes). For those that can receive email, the app looks up when they were registered and, for the first three, their certificates. Each one gets a risk level with the reasons in plain sight, and you can mark the ones that are yours.
+
+![Lookalike domains with technique, risk level, registration date and certificate](docs/screenshots/lookalikes.webp)
+
+### Can anyone send email as this domain?
+
+A plain-language answer above the DMARC details, with what to change to close the gap. Subdomains get the same check, because a strict policy on the main domain can still leave the newsletter subdomain open.
+
+<p align="center"><img src="docs/screenshots/dmarc.webp" width="60%" alt="DMARC panel explaining whether the domain can be spoofed and how to fix it"></p>
+
+![Subdomains that send or receive mail and the DMARC policy that applies to each](docs/screenshots/subdomains.webp)
+
+### Every record, decoded
+
+SPF is broken down mechanism by mechanism, with the service behind each one and the full lookup tree against the limit of 10. MTA-STS, TLS-RPT, DANE, DNSSEC, SRV and the TXT verifications have their own panel.
+
+![SPF record with its identified services and lookup tree](docs/screenshots/spf.webp)
+
+<details>
+<summary><b>See the advanced DNS panel</b></summary>
+
+![Advanced DNS: MTA-STS, TLS-RPT, name servers, SRV, DANE, DNSSEC and TXT verifications](docs/screenshots/transport.webp)
+
+</details>
+
+### A report ready to share
+
+Export to **Google Docs, Word (.doc), PDF or Markdown**. The report ends with the DNS records that would fix what was found, ready to copy.
+
+## 🔎 What it checks
+
+| Area | Checks |
+| --- | --- |
+| **Spoofing** | SPF (lookup limit, broken includes, void lookups), DKIM (key strength, revoked keys, test mode), DMARC (effective policy under RFC 9989, subdomains, alignment, external report destinations) |
+| **Filtering and hosting** | Email provider, secure email gateway (SEG) or Integrated Cloud Email Security (ICES), cloud, hybrid or on-premises mailboxes, Microsoft 365 sign-in |
+| **Transport** | MTA-STS, TLS-RPT, DANE, DNSSEC |
+| **Exposure** | Lookalike domains, subdomains with mail, services allowed to send as the domain, possible attacks |
+| **Informational, not scored** | BIMI, blocklists (best effort: many reject queries from public resolvers), security awareness platforms |
+
+**Advanced tools**, off by default because they need data only the domain's administrator usually has: a **DMARC aggregate report (RUA) viewer**, an **email header analyser** and manual **DKIM selectors**. The viewer and the analyser work entirely in your browser: nothing is uploaded.
+
+The interface is available in **English, Spanish and German**, can be installed as an app (PWA), and lets you choose the DNS resolver.
+
+> **What it cannot tell you:** public data shows how email is set up, not how well the filtering works or how people react to a phishing email. Treat the result as a well-founded starting point, not as a penetration test.
+
+---
 
 ## 🏗️ System architecture
 
