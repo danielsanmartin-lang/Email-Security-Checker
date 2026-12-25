@@ -69,11 +69,6 @@ export function renderLookalikes(lookalike) {
         return html`<button type="button" class="audit-inline-btn" data-audit-domain="${dom}" title="${label}" aria-label="${label}">${raw(AUDIT_ICON_SVG)}</button>`;
     };
 
-    // Solo donde la app no lo ha visto ya por su cuenta.
-    const ownBtn = (f) => (f.kind === 'mx'
-        ? html`<button type="button" class="copy-inline-btn lookalike-own-btn" data-own-lookalike="${f.domain}" aria-label="${(f.markedOwn ? t.lookalike_unmark_own_label : t.lookalike_mark_own_label).split('{domain}').join(f.domain)}">${f.markedOwn ? t.lookalike_unmark_own : t.lookalike_mark_own}</button>`
-        : raw(''));
-
     const row = (f) => {
         const mx = f.mx.length
             ? html`${breakableHost(f.mx[0])}${f.mx.length > 1 ? ` (+${f.mx.length - 1})` : ''}`
@@ -88,7 +83,6 @@ export function renderLookalikes(lookalike) {
             <td class="lookalike-risk">
                 <span class="tag tag--${raw(riskView.tone)} lookalike-kind">${riskView.text}</span>
                 ${riskView.reasons.length ? html`<span class="lookalike-reasons">${riskView.reasons.join(' · ')}</span>` : raw('')}
-                ${ownBtn(f)}
             </td>
             <td data-label="${t.lookalike_col_age}">${viewHtml(ageView)}</td>
             <td data-label="${t.lookalike_col_cert}">${viewHtml(certView)}</td>

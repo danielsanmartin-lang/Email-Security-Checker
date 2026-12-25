@@ -4,8 +4,7 @@
 // app.js quede como orquestación pura y testeable sin navegador: antes este bloque
 // de ~250 líneas era la razón de que app.js tuviera un 36% de cobertura.
 import { runAnalysis, cancelAnalysis, state } from './app.js';
-import { renderResults, showSection, closeKbModal, translateDOM, analyzeHeaders, renderLookalikes, renderAttacksPanel } from './ui.js';
-import { toggleOwnMark } from './ownLookalikes.js';
+import { renderResults, showSection, closeKbModal, translateDOM, analyzeHeaders } from './ui.js';
 import { copyReportToDocs } from './docsExport.js';
 import { KB } from './knowledge.js';
 import { setLanguage } from './lang.js';
@@ -13,6 +12,8 @@ import { normalizeDomain, parseDkimSelectors } from './utils.js';
 import { getSettings, saveSettings, ADVANCED_TOOLS, primaryResolverOrigin } from './settings.js';
 import { initDmarcReportPanel } from './ui/dmarcReportPanel.js';
 import { clearDnsCache } from './api.js';
+import { clearCtCache } from './ct.js';
+import { clearRdapCache } from './rdap.js';
 import { translations, ensureLanguage } from './i18n.js';
 import { getLanguage, getStoredLanguage } from './lang.js';
 
@@ -128,10 +129,47 @@ function applyToolVisibility() {
  * de los tests anteriores.
  * @returns {() => void}
  */
+const THEME_STORAGE_KEY = 'esc_theme';
+
+function getPreferredTheme() {
+    try {
+        const stored = localStorage.getItem(THEME_STORAGE_KEY);
+        if (stored === 'light' || stored === 'dark') return stored;
+    } catch {
+        /* localStorage no disponible */
+    }
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)')?.matches) {
+        return 'light';
+    }
+    return 'dark';
+}
+
+function applyTheme(theme) {
+    const next = theme === 'light' ? 'light' : 'dark';
+    if (typeof document !== 'undefined' && document.documentElement) {
+        document.documentElement.dataset.theme = next;
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', next === 'light' ? '#f8fafc' : '#0f172a');
+        const btn = document.getElementById('theme-toggle-btn');
+        if (btn) btn.setAttribute('aria-pressed', String(next === 'light'));
+    }
+}
+
 export function init() {
     // Todos los listeners llevan esta señal: abortarla es el dispose() que se devuelve.
     const controller = new AbortController();
     const opts = { signal: controller.signal };
+
+    applyTheme(getPreferredTheme());
+    const themeBtn = document.getElementById('theme-toggle-btn');
+    if (themeBtn) {
+        themeBtn.addEventListener('click', () => {
+            const current = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+            const next = current === 'light' ? 'dark' : 'light';
+            try { localStorage.setItem(THEME_STORAGE_KEY, next); } catch { /* ignore */ }
+            applyTheme(next);
+        }, opts);
+    }
 
     // Initialize i18n
     translateDOM();
@@ -188,13 +226,27 @@ export function init() {
         }, opts);
     }
 
-    // ===== Accesibilidad de modales: cierre con Escape y trampa de foco =====
+    // ===== Accesibilidad de modales: apertura/cierre con restauración de foco, Escape y trampa de foco =====
+    const openModal = (modal, focusEl, triggerEl) => {
+        if (!modal) return;
+        modal._returnFocus = triggerEl || document.activeElement;
+        modal.classList.remove('hidden');
+        (focusEl || modal.querySelector('.modal__close'))?.focus?.();
+    };
+    const closeModal = (modal) => {
+        if (!modal) return;
+        modal.classList.add('hidden');
+        const prev = modal._returnFocus;
+        modal._returnFocus = null;
+        prev?.focus?.();
+    };
+
     const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
     document.addEventListener('keydown', (e) => {
         const modal = document.querySelector('.modal:not(.hidden)');
         if (!modal) return;
         if (e.key === 'Escape') {
-            modal.classList.add('hidden');
+            closeModal(modal);
             return;
         }
         if (e.key === 'Tab') {
@@ -221,14 +273,8 @@ export function init() {
         const modal = document.getElementById(`${id}-modal`);
         if (!openBtn || !modal) continue;
         const closeBtn = document.getElementById(`${id}-close`);
-        const close = () => {
-            modal.classList.add('hidden');
-            openBtn.focus();
-        };
-        openBtn.addEventListener('click', () => {
-            modal.classList.remove('hidden');
-            closeBtn?.focus();
-        }, opts);
+        const close = () => closeModal(modal);
+        openBtn.addEventListener('click', () => openModal(modal, closeBtn, openBtn), opts);
         closeBtn?.addEventListener('click', close, opts);
         document.getElementById(`${id}-overlay`)?.addEventListener('click', close, opts);
     }
@@ -250,11 +296,9 @@ export function init() {
         }, opts);
     }
 
-    const closeDkimModal = () => { if (dkimInfoModal) dkimInfoModal.classList.add('hidden'); };
+    const closeDkimModal = () => closeModal(dkimInfoModal);
     if (dkimInfoBtn) {
-        dkimInfoBtn.addEventListener('click', () => {
-            if (dkimInfoModal) dkimInfoModal.classList.remove('hidden');
-        }, opts);
+        dkimInfoBtn.addEventListener('click', () => openModal(dkimInfoModal, dkimInfoClose, dkimInfoBtn), opts);
         if (dkimInfoClose) dkimInfoClose.addEventListener('click', closeDkimModal, opts);
         if (dkimInfoOverlay) dkimInfoOverlay.addEventListener('click', closeDkimModal, opts);
     }
@@ -297,13 +341,65 @@ export function init() {
         }, opts);
     });
 
-    document.getElementById('new-scan-btn').addEventListener('click', () => {
+    const resetToHome = ({ pushUrl = false } = {}) => {
+        cancelAnalysis();
+        state.currentDomain = null;
+        state.currentResult = null;
         showSection(null);
-        input.value = '';
+        if (input) input.value = '';
         if (dkimInput) dkimInput.value = '';
-        input.focus();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (pushUrl && window.location.search) {
+            try {
+                if (history.pushState) {
+                    const cleanUrl = `${window.location.protocol}//${window.location.host}${window.location.pathname}`;
+                    window.history.pushState({ path: cleanUrl }, '', cleanUrl);
+                }
+            } catch (err) {
+                console.warn('history.pushState failed', err);
+            }
+        }
+    };
+
+    // Navegación del historial del navegador (Atrás / Adelante).
+    window.addEventListener('popstate', () => {
+        const params = new URLSearchParams(window.location.search);
+        const dom = normalizeDomain(params.get('domain') || '');
+        const dkimList = parseDkimSelectors(params.get('dkim'));
+        if (!dom) {
+            resetToHome({ pushUrl: false });
+            return;
+        }
+        if (input) input.value = dom;
+        if (dkimInput) dkimInput.value = dkimList.join(', ');
+        analyzeDomain(dom, dkimList.length ? dkimList : null);
     }, opts);
+
+    document.getElementById('new-scan-btn').addEventListener('click', () => {
+        resetToHome({ pushUrl: true });
+        input?.focus();
+        window.scrollTo?.({ top: 0, behavior: 'smooth' });
+    }, opts);
+
+    const copyLinkBtn = document.getElementById('copy-link-btn');
+    if (copyLinkBtn) {
+        copyLinkBtn.addEventListener('click', () => {
+            if (!state.currentDomain) return;
+            const dkimSelectors = dkimInput ? parseDkimSelectors(dkimInput.value) : [];
+            const params = new URLSearchParams({ domain: state.currentDomain });
+            if (dkimSelectors.length) params.set('dkim', dkimSelectors.join(','));
+            const shareUrl = `${window.location.protocol}//${window.location.host}${window.location.pathname}?${params.toString()}`;
+            if (navigator.clipboard?.writeText) {
+                navigator.clipboard.writeText(shareUrl).catch(() => {});
+            }
+            const t = translations[getLanguage()];
+            const labelEl = copyLinkBtn.querySelector('span[data-i18n]') || copyLinkBtn;
+            const prev = labelEl.textContent;
+            labelEl.textContent = (t && t.copied_btn) || '✓';
+            setTimeout(() => {
+                labelEl.textContent = (t && t.copy_link_btn) || prev;
+            }, 1400);
+        }, opts);
+    }
 
     // Google Docs escribe en el portapapeles en el mismo clic (Safari no deja hacerlo
     // después de una espera), con el informe como promesa. Word y PDF pueden esperar a
@@ -338,6 +434,9 @@ export function init() {
     const mdBtn = document.getElementById('export-md-btn');
     if (mdBtn) mdBtn.addEventListener('click', exportWith('exportToMarkdown'), opts);
 
+    const jsonBtn = document.getElementById('export-json-btn');
+    if (jsonBtn) jsonBtn.addEventListener('click', exportWith('exportToJSON'), opts);
+
     // Acciones delegadas dentro de resultados: auditar subdominio/lookalike, copiar
     // registros DNS y saltar desde un hallazgo del scorecard al panel correspondiente.
     const activatePanelScroll = (panelId) => {
@@ -361,22 +460,31 @@ export function init() {
             }
             return;
         }
-        const ownBtn = e.target.closest('[data-own-lookalike]');
-        const lookalike = state.currentResult && state.currentResult.lookalikeResult;
-        if (ownBtn && lookalike) {
-            const dom = ownBtn.getAttribute('data-own-lookalike');
-            toggleOwnMark(lookalike, dom);
-            renderLookalikes(lookalike);
-            renderAttacksPanel(state.currentResult, state.currentDomain);
-            // El panel se ha repintado entero: el foco vuelve al botón de la misma fila.
-            [...document.querySelectorAll('[data-own-lookalike]')].find(b => b.getAttribute('data-own-lookalike') === dom)?.focus();
+        const filterBtn = e.target.closest('[data-finding-filter]');
+        if (filterBtn) {
+            const filter = filterBtn.getAttribute('data-finding-filter') || 'all';
+            const group = filterBtn.closest('.findings-filter');
+            if (group) {
+                for (const b of group.querySelectorAll('[data-finding-filter]')) {
+                    const active = b === filterBtn;
+                    b.classList.toggle('is-active', active);
+                    b.setAttribute('aria-pressed', String(active));
+                }
+            }
+            for (const item of document.querySelectorAll('#score-findings .finding-item')) {
+                const st = item.getAttribute('data-finding-status');
+                item.hidden = filter !== 'all' && st !== filter;
+            }
             return;
         }
-        const copyBtn = e.target.closest('[data-copy-target], [data-copy-dkim]');
-        if (copyBtn && state.currentResult) {
+        const copyBtn = e.target.closest('[data-copy-target], [data-copy-dkim], [data-copy-remediation]');
+        if (copyBtn && (state.currentResult || copyBtn.hasAttribute('data-copy-remediation'))) {
             const target = copyBtn.getAttribute('data-copy-target');
             let text = '';
-            if (target === 'spf') text = state.currentResult.spfRaw || '';
+            if (copyBtn.hasAttribute('data-copy-remediation')) {
+                text = copyBtn.closest('.remediation-card')?.querySelector('.remediation-card__code')?.textContent || '';
+            }
+            else if (target === 'spf') text = state.currentResult.spfRaw || '';
             else if (target === 'dmarc') text = state.currentResult.dmarcRaw || '';
             else if (copyBtn.hasAttribute('data-copy-dkim')) {
                 const idx = Number(copyBtn.getAttribute('data-copy-dkim'));
@@ -469,19 +577,17 @@ export function init() {
             statusEl.textContent = '';
             syncCustomVisibility();
         };
-        const close = () => settingsModal.classList.add('hidden');
+        const close = () => closeModal(settingsModal);
 
         openBtn.addEventListener('click', () => {
             loadIntoForm();
-            settingsModal.classList.remove('hidden');
-            resolverSel.focus();
+            openModal(settingsModal, resolverSel, openBtn);
         }, opts);
         const toolsHintBtn = document.getElementById('open-tools-settings-btn');
         if (toolsHintBtn) {
             toolsHintBtn.addEventListener('click', () => {
                 loadIntoForm();
-                settingsModal.classList.remove('hidden');
-                resolverSel.focus();
+                openModal(settingsModal, resolverSel, toolsHintBtn);
             }, opts);
         }
         closeBtn.addEventListener('click', close, opts);
@@ -505,8 +611,10 @@ export function init() {
             });
             // Las herramientas aparecen o desaparecen al instante: sin recargar.
             applyToolVisibility();
-            // Cambiar de resolver invalida lo cacheado: se resolvió con otro servidor.
+            // Cambiar ajustes o forzar refresco invalida lo cacheado (DNS, CT y RDAP).
             clearDnsCache();
+            clearCtCache();
+            clearRdapCache();
             say('settings_saved');
             const url = fingerprintsUrl.value.trim();
             if (url) {
@@ -522,6 +630,8 @@ export function init() {
 
         refreshBtn.addEventListener('click', () => {
             clearDnsCache();
+            clearCtCache();
+            clearRdapCache();
             if (state.currentDomain) {
                 say('settings_refresh_done');
                 close();

@@ -29,18 +29,28 @@ const note = (key, vars) => (vars ? { key, vars } : { key });
  */
 export function splitTxt(value) {
     if (value.length <= TXT_CHUNK) return { value, split: false };
+    const tokens = value.split(' ');
     const chunks = [];
+    const pushChunk = (str) => {
+        for (let pos = 0; pos < str.length; pos += TXT_CHUNK) {
+            chunks.push(str.slice(pos, pos + TXT_CHUNK));
+        }
+    };
     let current = '';
-    for (const token of value.split(' ')) {
+    for (let i = 0; i < tokens.length; i++) {
+        const token = tokens[i];
         const next = current ? `${current} ${token}` : token;
-        if (next.length > TXT_CHUNK && current) {
-            chunks.push(`${current} `);
+        // Todo fragmento intermedio añade un espacio final al cerrarse (`${current} `),
+        // así que no puede pasar de 254 octetos o el trozo emitido mediría 256 (RFC 1035).
+        const maxLen = i < tokens.length - 1 ? TXT_CHUNK - 1 : TXT_CHUNK;
+        if (next.length > maxLen && current) {
+            pushChunk(`${current} `);
             current = token;
         } else {
             current = next;
         }
     }
-    if (current) chunks.push(current);
+    if (current) pushChunk(current);
     return { value: chunks.map(c => `"${c}"`).join(' '), split: true };
 }
 
@@ -155,7 +165,8 @@ function spfRemediations(result, domain) {
 
     const notes = [];
     let tokens;
-    if (records.length > 1) {
+    const mergedMultiple = records.length > 1;
+    if (mergedMultiple) {
         // Fusión: los mecanismos de todos, sin repetir, y el `all` más estricto.
         const all = records.flatMap(r => r.split(/\s+/).slice(1));
         const qualifiers = all.filter(isAllToken).map(a => (/^[-~?+]/.test(a) ? a[0] : '+'));
@@ -167,8 +178,59 @@ function spfRemediations(result, domain) {
         tokens = records[0].split(/\s+/).slice(1).filter(Boolean);
     }
 
-    // include rotos (su destino no publica SPF): PermError para cualquier receptor.
     const tree = result.spfTree;
+    let savedLookups = 0;
+
+    // 1. Mecanismo obsoleto `ptr` (RFC 7208 §5.5): lento, poco fiable y desaconsejado.
+    const isPtrToken = (tok) => /^[+\-~?]?ptr(?::|$)/i.test(tok);
+    const ptrCount = tokens.filter(isPtrToken).length;
+    if (ptrCount > 0) {
+        tokens = tokens.filter(tok => !isPtrToken(tok));
+        savedLookups += ptrCount;
+        notes.push(note('rem_spf_ptr'));
+    }
+
+    // 2. Términos inalcanzables después del primer `all` (y `all` duplicados, RFC 7208 §5.1).
+    // No se mueven delante de `all` a ciegas porque hoy no autorizan nada y moverlos abriría
+    // el envío sin revisión: se retiran y se listan en la nota para que quien administra
+    // decida si alguno debía ir antes del `all`.
+    const firstAll = tokens.findIndex(isAllToken);
+    if (firstAll >= 0 && firstAll < tokens.length - 1) {
+        const removedAfterAll = [];
+        tokens = tokens.filter((tok, idx) => {
+            if (idx <= firstAll) return true;
+            // `exp=` es un modificador posicionalmente independiente (RFC 7208 §6.2).
+            if (/^exp=/i.test(tok)) return true;
+            removedAfterAll.push(tok);
+            return false;
+        });
+        if (removedAfterAll.length > 0) {
+            notes.push(note('rem_spf_after_all', { terms: removedAfterAll.join(', ') }));
+        }
+    }
+
+    // 3. `include:` duplicados en el registro: gastan consultas DNS para evaluar dos veces lo mismo.
+    const seenIncludes = new Set();
+    const dupIncludes = [];
+    tokens = tokens.filter((tok) => {
+        const clean = tok.replace(/^[+]/, '').toLowerCase();
+        if (!clean.startsWith('include:')) return true;
+        const target = clean.slice(8);
+        if (!target) return true;
+        if (seenIncludes.has(target)) {
+            dupIncludes.push(target);
+            const child = ((tree && tree.children) || []).find(c => c.type === 'include' && c.target === target);
+            savedLookups += 1 + ((child && child.tree && child.tree.lookups) || 0);
+            return false;
+        }
+        seenIncludes.add(target);
+        return true;
+    });
+    if (dupIncludes.length > 0 && !mergedMultiple) {
+        notes.push(note('rem_spf_dupes', { targets: [...new Set(dupIncludes)].join(', ') }));
+    }
+
+    // 4. include rotos (su destino no publica SPF): PermError para cualquier receptor.
     const broken = ((tree && tree.children) || [])
         .filter(c => (c.type === 'include' || c.type === 'redirect') && c.tree && c.tree.error === 'no_spf_record')
         .map(c => c.target);
@@ -177,10 +239,11 @@ function spfRemediations(result, domain) {
             const t = tok.replace(/^[+\-~?]/, '').toLowerCase();
             return !broken.some(b => t === `include:${b}` || t === `redirect=${b}`);
         });
+        savedLookups += broken.length;
         notes.push(note('rem_spf_broken', { targets: broken.join(', ') }));
     }
 
-    // Sin `all`, o con uno que deja pasar a cualquiera.
+    // 5. Sin `all`, o con uno que deja pasar a cualquiera.
     const allIdx = tokens.findIndex(isAllToken);
     const allTok = allIdx >= 0 ? tokens[allIdx] : null;
     if (!allTok || /^[+?]?all$/i.test(allTok)) {
@@ -189,8 +252,9 @@ function spfRemediations(result, domain) {
         notes.push(note('rem_spf_all'));
     }
 
-    // Más de 10 consultas: se aplanan los include más caros que se puedan aplanar.
-    const lookups = typeof result.spfLookups === 'number' ? result.spfLookups : (tree ? tree.lookups : 0);
+    // 6. Más de 10 consultas: se aplanan los include más caros que se puedan aplanar.
+    const rawLookups = typeof result.spfLookups === 'number' ? result.spfLookups : (tree ? tree.lookups : 0);
+    const lookups = Math.max(0, rawLookups - savedLookups);
     if (lookups > SPF_LOOKUP_LIMIT && tree) {
         const candidates = (tree.children || [])
             .filter(c => c.type === 'include' && c.tree && !broken.includes(c.target))
@@ -207,7 +271,7 @@ function spfRemediations(result, domain) {
             remaining -= c.cost;
             flattened.push(c.target);
         }
-        if (flattened.length) notes.push(note('rem_spf_flatten', { lookups, targets: flattened.join(', ') }));
+        if (flattened.length) notes.push(note('rem_spf_flatten', { lookups: rawLookups, targets: flattened.join(', ') }));
         if (remaining > SPF_LOOKUP_LIMIT) notes.push(note('rem_spf_flatten_partial'));
     }
 

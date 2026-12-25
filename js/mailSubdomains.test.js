@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { selectMailSubdomains, classifyMailSubdomain, MAX_MAIL_SUBDOMAINS } from './mailSubdomains.js';
+import { selectMailSubdomains, classifyMailSubdomain, detectTakeover, MAX_MAIL_SUBDOMAINS } from './mailSubdomains.js';
 
 describe('selectMailSubdomains', () => {
     it('solo subdominios concretos del auditado, sin comodines ni repetidos, los de envío primero', () => {
@@ -65,8 +65,30 @@ describe('classifyMailSubdomain', () => {
             cname: 'acme-promo.herokuapp.com',
             danglingCname: true,
             takeoverProvider: 'Heroku',
+            takeoverState: 'dangling',
             spfQualifier: '~all'
         });
         expect(r.spfServices[0]).toContain('SendGrid');
+    });
+
+    it('distingue delegación SaaS con wildcard DNS (sin NXDOMAIN) de un takeover confirmado', () => {
+        expect(detectTakeover('acme.github.io', false)).toEqual({
+            cname: 'acme.github.io',
+            danglingCname: false,
+            takeoverProvider: 'GitHub Pages',
+            takeoverState: 'wildcard_saas'
+        });
+        expect(detectTakeover('acme.github.io', true)).toEqual({
+            cname: 'acme.github.io',
+            danglingCname: true,
+            takeoverProvider: 'GitHub Pages',
+            takeoverState: 'dangling'
+        });
+        expect(detectTakeover('shops.myshopify.com', false)).toEqual({
+            cname: 'shops.myshopify.com',
+            danglingCname: false,
+            takeoverProvider: null,
+            takeoverState: null
+        });
     });
 });

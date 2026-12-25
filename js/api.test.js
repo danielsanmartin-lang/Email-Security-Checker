@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { queryDNS, getMX, getDMARC, getDKIM, getSPFLookupTree, checkRBL, getDNSSEC, checkDomainExists, checkDMARCExternalAuth, fetchMTASTSPolicyFile, clearDnsCache, reverseIpForDns, getAutodiscover, getIpIntel, getDkimSelectorChain, discoverDmarcPolicy, isDmarcRecord, isDkimKeyRecord, getMTASTS, getDANE, checkLookalikes, checkMailSubdomains, getEntraTenant, getHostNetworkInfo, isNonRoutableIp } from './api.js';
+import { queryDNS, getMX, getSPF, getDMARC, getDKIM, getSPFLookupTree, checkRBL, getDNSSEC, checkDomainExists, checkDMARCExternalAuth, fetchMTASTSPolicyFile, clearDnsCache, reverseIpForDns, getAutodiscover, getIpIntel, getDkimSelectorChain, discoverDmarcPolicy, isDmarcRecord, isDkimKeyRecord, getMTASTS, getTLSRPT, getDANE, checkLookalikes, checkMailSubdomains, getEntraTenant, getHostNetworkInfo, isNonRoutableIp } from './api.js';
 import { saveSettings, resetSettingsCache, DEFAULT_SETTINGS } from './settings.js';
 
 // Mock de fetch que responde con JSON con forma DoH según (name, type) de la query.
@@ -1371,6 +1371,39 @@ describe('checkMailSubdomains', () => {
             takeoverProvider: 'Shopify'
         });
     });
+
+    it('no clasifica como subdominio con correo un CNAME activo que hereda el SPF o MX del SaaS destino', async () => {
+        global.fetch = fetchMock((name, type) => {
+            if (type === 'CNAME' && name === 'shop.acme.com') {
+                return { Status: 0, Answer: [{ type: 5, data: 'shops.myshopify.com.' }] };
+            }
+            if (type === 'TXT' && name === 'shop.acme.com') {
+                return {
+                    Status: 0,
+                    Answer: [
+                        { type: 5, data: 'shops.myshopify.com.' },
+                        { type: 16, data: '"v=spf1 include:shops.shopify.com -all"' }
+                    ]
+                };
+            }
+            if (type === 'MX' && name === 'shop.acme.com') {
+                return {
+                    Status: 0,
+                    Answer: [
+                        { type: 5, data: 'shops.myshopify.com.' },
+                        { type: 15, data: '10 mx.shopify.com.' }
+                    ]
+                };
+            }
+            if (type === 'A' && name === 'shops.myshopify.com') {
+                return { Status: 0, Answer: [{ type: 1, data: '23.227.38.65' }] };
+            }
+            return { Status: 0 };
+        });
+        const r = await checkMailSubdomains(['shop.acme.com']);
+        expect(r.checked).toBe(1);
+        expect(r.found).toEqual([]);
+    });
 });
 
 describe('macros SPF en el árbol, CNAME en getDKIM y getHostNetworkInfo', () => {
@@ -1422,5 +1455,98 @@ describe('macros SPF en el árbol, CNAME en getDKIM y getHostNetworkInfo', () =>
 
         const dead = await getHostNetworkInfo('dead-mx.acme.com');
         expect(dead.unresolved).toBe(true);
+    });
+});
+
+describe('v5.8: precisión DNS/RFC (SPF case/chunks, AAAA autodiscover, múltiples MTA-STS/TLS-RPT, TTL y wildcard takeover)', () => {
+    beforeEach(() => clearDnsCache());
+    afterEach(() => vi.restoreAllMocks());
+
+    it('getSPF acepta V=SPF1 insensible a mayúsculas, rechaza v=spf10, mide cada tramo y conserva TTL', async () => {
+        const chunk1 = `V=SPF1 ${'ip4:198.51.100.1 '.repeat(10)}`;
+        const chunk2 = `${'ip4:198.51.100.2 '.repeat(10)}-all`;
+        global.fetch = fetchMock((name, type) => {
+            if (type === 'TXT' && name === 'upper.example') {
+                return {
+                    Status: 0,
+                    Answer: [
+                        { type: 16, TTL: 300, data: '"v=spf10 -all"' },
+                        { type: 16, TTL: 600, data: `"${chunk1}" "${chunk2}"` }
+                    ]
+                };
+            }
+            return { Status: 0 };
+        });
+        const spf = await getSPF('upper.example');
+        expect(spf.multiple).toBe(false);
+        expect(spf.record).toBe(chunk1 + chunk2);
+        expect(spf.record.length).toBeGreaterThan(255);
+        expect(spf.maxChunkBytes).toBeLessThanOrEqual(255);
+        expect(spf.ttl).toBe(600);
+    });
+
+    it('getAutodiscover resuelve también AAAA en hosts IPv6-only', async () => {
+        global.fetch = fetchMock((name, type) => {
+            if (name === 'autodiscover.v6.example' && type === 'A') return { Status: 0 };
+            if (name === 'autodiscover.v6.example' && type === 'AAAA') {
+                return { Status: 0, Answer: [{ type: 28, data: '2001:db8::42' }] };
+            }
+            return { Status: 0 };
+        });
+        const r = await getAutodiscover('v6.example');
+        expect(r).toEqual({ cname: null, ips: ['2001:db8::42'], status: 'ok' });
+    });
+
+    it('getMTASTS y getTLSRPT detectan múltiples registros TXT conflictivos y conservan TTL', async () => {
+        global.fetch = fetchMock((name, type) => {
+            if (name === '_mta-sts.dup.example' && type === 'TXT') {
+                return {
+                    Status: 0,
+                    Answer: [
+                        { type: 16, TTL: 300, data: '"v=STSv1; id=1"' },
+                        { type: 16, TTL: 900, data: '"v=STSv1; id=2"' }
+                    ]
+                };
+            }
+            if (name === '_smtp._tls.dup.example' && type === 'TXT') {
+                return {
+                    Status: 0,
+                    Answer: [
+                        { type: 16, TTL: 1800, data: '"v=TLSRPTv1; rua=mailto:a@dup.example"' },
+                        { type: 16, TTL: 1800, data: '"v=TLSRPTv1; rua=mailto:b@dup.example"' }
+                    ]
+                };
+            }
+            return { Status: 0 };
+        });
+        const sts = await getMTASTS('dup.example');
+        expect(sts.multiple).toBe(true);
+        expect(sts.records).toHaveLength(2);
+        expect(sts.ttl).toBe(300);
+
+        const tls = await getTLSRPT('dup.example');
+        expect(tls.multiple).toBe(true);
+        expect(tls.records).toHaveLength(2);
+        expect(tls.ttl).toBe(1800);
+    });
+
+    it('checkMailSubdomains distingue delegación SaaS wildcard DNS (Status 0) de CNAME huérfano (NXDOMAIN)', async () => {
+        global.fetch = fetchMock((name, type) => {
+            if (type === 'CNAME' && name === 'docs.acme.com') {
+                return { Status: 0, Answer: [{ type: 5, data: 'acme-docs.github.io.' }] };
+            }
+            if (type === 'A' && name === 'acme-docs.github.io') {
+                return { Status: 0, Answer: [{ type: 1, data: '185.199.108.153' }] };
+            }
+            return { Status: 0 };
+        });
+        const r = await checkMailSubdomains(['docs.acme.com']);
+        expect(r.found).toHaveLength(1);
+        expect(r.found[0]).toMatchObject({
+            name: 'docs.acme.com',
+            danglingCname: false,
+            takeoverProvider: 'GitHub Pages',
+            takeoverState: 'wildcard_saas'
+        });
     });
 });

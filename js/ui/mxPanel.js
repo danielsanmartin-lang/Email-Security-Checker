@@ -4,7 +4,7 @@ import { html, raw } from '../utils.js';
 import { identifyMX } from '../analyzer.js';
 import { translations } from '../i18n.js';
 import { getLanguage } from '../lang.js';
-import { displayInboundFilter, inboundFilterSource, displayMailHosting, mailHostingDetail, mailHostingPlatform, mailHostingEvidence, mailHostingNotes, entraTenantText, mxNetworkView, identityView } from '../viewmodel.js';
+import { displayInboundFilter, inboundFilterSource, displayMailHosting, mailHostingDetail, mailHostingPlatform, mailHostingEvidence, mailHostingNotes, entraTenantText, mxNetworkView, identityView, formatTtl } from '../viewmodel.js';
 
 function renderMxIps(ips) {
     if (!ips.length) return raw('');
@@ -48,6 +48,10 @@ export function renderMxPanel(domain, result) {
                 ? html`<button type="button" class="mx-kb-btn" data-kb-domain="${id.name}" data-kb-list="mx" title="${t.add_to_db_tooltip}" aria-label="${t.add_to_db_tooltip}: ${id.name}">${t.mx_classify_btn}</button>`
                 : raw('');
             const net = mxNetworkView(mx.host, result);
+            const ttlText = formatTtl(mx.ttl);
+            const ttlBadge = ttlText
+                ? html`<span class="ttl-badge" title="TTL: ${String(mx.ttl)} s">TTL ${ttlText}</span>`
+                : raw('');
             const hasMeta = net.ips.length > 0 || net.cname || net.unresolved || net.hasPrivateIp;
             const metaHtml = hasMeta
                 ? html`<div class="mx-record__meta">
@@ -61,6 +65,7 @@ export function renderMxPanel(domain, result) {
                 <div class="mx-record__main">
                     <span class="mx-record__priority">${String(mx.priority)}</span>
                     <span class="mx-record__host">${mx.host}</span>
+                    ${ttlBadge}
                     <span class="mx-record__tag ${raw(tagClass)}">${id.name}</span>
                     ${classifyBtn}
                 </div>

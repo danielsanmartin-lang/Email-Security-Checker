@@ -277,31 +277,6 @@ describe('flujo completo (jsdom + DoH simulado)', () => {
         expect(document.getElementById('result-domain').textContent).toBe('acme.test');
     });
 
-    it('marcar un parecido como propio lo saca de los avisos, guarda la marca y devuelve el foco', async () => {
-        MX['acme.net'] = ['10 smtp.google.com'];
-        try {
-            await runFlow('acme.test');
-            const { state } = await import('./state.js');
-            const { applyOwnMarks } = await import('./ownLookalikes.js');
-            const { renderLookalikes } = await import('./ui/lookalikePanel.js');
-            state.currentResult.lookalikeResult = applyOwnMarks({
-                base: 'acme.test', generated: 1, checked: 1, unresolved: 0,
-                found: [{ domain: 'acme.net', technique: 'tld', mx: ['smtp.google.com'], spf: null, ns: [], kind: 'mx' }]
-            });
-            renderLookalikes(state.currentResult.lookalikeResult);
-            const btn = () => document.querySelector('[data-own-lookalike="acme.net"]');
-            expect(btn().textContent).toBe('Es nuestro');
-            btn().click();
-            expect(btn().textContent).toBe('No es nuestro');
-            expect(document.activeElement).toBe(btn());
-            expect(JSON.parse(localStorage.getItem('esc_own_lookalikes'))).toEqual({ 'acme.test': ['acme.net'] });
-            btn().click();
-            expect(btn().textContent).toBe('Es nuestro');
-        } finally {
-            delete MX['acme.net'];
-        }
-    });
-
     it('la nota de privacidad se abre desde el pie, se traduce y devuelve el foco al cerrarla', () => {
         const btn = document.getElementById('privacy-btn');
         btn.click();
@@ -360,5 +335,126 @@ describe('flujo completo (jsdom + DoH simulado)', () => {
             URL.revokeObjectURL = origRevoke;
             clickSpy.mockRestore();
         }
+    });
+
+    it('Forzar refresco vacía también las cachés de Certificate Transparency y RDAP', async () => {
+        let ctCalls = 0;
+        let rdapCalls = 0;
+        const prevFetch = global.fetch;
+        global.fetch = vi.fn(async (url, init) => {
+            const href = String(url);
+            if (href.includes('/ct?domain=cache.test')) {
+                ctCalls++;
+                return { ok: true, status: 200, json: async () => ({ names: ['mail.cache.test'] }) };
+            }
+            if (href === 'https://data.iana.org/rdap/dns.json') {
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({ services: [[['com'], ['https://rdap.example/com/']]] })
+                };
+            }
+            if (href === 'https://rdap.example/com/domain/cache.com') {
+                rdapCalls++;
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({ events: [{ eventAction: 'registration', eventDate: '2021-05-10T00:00:00Z' }] })
+                };
+            }
+            return prevFetch(url, init);
+        });
+
+        const { getCtNames } = await import('./ct.js');
+        const { getRegistrationDate } = await import('./rdap.js');
+
+        expect(await getCtNames('cache.test')).toEqual(['mail.cache.test']);
+        expect(await getCtNames('cache.test')).toEqual(['mail.cache.test']);
+        expect(ctCalls).toBe(1);
+
+        expect(await getRegistrationDate('cache.com')).toBe('2021-05-10T00:00:00Z');
+        expect(await getRegistrationDate('cache.com')).toBe('2021-05-10T00:00:00Z');
+        expect(rdapCalls).toBe(1);
+
+        document.getElementById('settings-refresh').click();
+
+        expect(await getCtNames('cache.test')).toEqual(['mail.cache.test']);
+        expect(await getRegistrationDate('cache.com')).toBe('2021-05-10T00:00:00Z');
+        expect(ctCalls).toBe(2);
+        expect(rdapCalls).toBe(2);
+    });
+
+    it('soporta tema claro/oscuro persistente, Nuevo análisis limpia la URL, popstate vuelve atrás y Copiar enlace funciona', async () => {
+        const themeBtn = document.getElementById('theme-toggle-btn');
+        expect(document.documentElement.dataset.theme).toBe('dark');
+        themeBtn.click();
+        expect(document.documentElement.dataset.theme).toBe('light');
+        expect(localStorage.getItem('esc_theme')).toBe('light');
+        themeBtn.click();
+        expect(document.documentElement.dataset.theme).toBe('dark');
+
+        await runFlow('acme.test');
+        expect(window.location.search).toContain('domain=acme.test');
+
+        let copied = '';
+        Object.defineProperty(navigator, 'clipboard', {
+            configurable: true,
+            value: { writeText: vi.fn(async (t) => { copied = t; }) }
+        });
+        document.getElementById('copy-link-btn').click();
+        expect(copied).toContain('domain=acme.test');
+
+        // Filtro de hallazgos por severidad
+        const warnBtn = document.querySelector('[data-finding-filter="warning"]');
+        expect(warnBtn).not.toBeNull();
+        const allBtn = document.querySelector('[data-finding-filter="all"]');
+        allBtn.click();
+        expect([...document.querySelectorAll('#score-findings .finding-item')].every(el => !el.hidden)).toBe(true);
+
+        // Nuevo análisis limpia ?domain= de la URL y oculta resultados
+        document.getElementById('new-scan-btn').click();
+        expect(window.location.search).toBe('');
+        expect(visible('results-section')).toBe(false);
+
+        // popstate con URL limpia mantiene el inicio y con ?domain= relanza
+        window.history.replaceState(null, '', '/?domain=acme.test');
+        window.dispatchEvent(new window.PopStateEvent('popstate'));
+        await waitFor(() => visible('results-section'));
+        expect(document.getElementById('result-domain').textContent).toBe('acme.test');
+
+        // Exportación JSON
+        const origCreate = URL.createObjectURL;
+        const origRevoke = URL.revokeObjectURL;
+        const createSpy = vi.fn(() => 'blob:json-test');
+        const revokeSpy = vi.fn();
+        URL.createObjectURL = createSpy;
+        URL.revokeObjectURL = revokeSpy;
+        const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+        try {
+            document.getElementById('export-json-btn').click();
+            await waitFor(() => createSpy.mock.calls.length > 0);
+            expect(clickSpy).toHaveBeenCalled();
+            expect(revokeSpy).toHaveBeenCalledWith('blob:json-test');
+        } finally {
+            URL.createObjectURL = origCreate;
+            URL.revokeObjectURL = origRevoke;
+            clickSpy.mockRestore();
+        }
+    });
+
+    it('restaura el foco al disparador al cerrar modales con Escape (Ajustes y DKIM info)', () => {
+        const settingsBtn = document.getElementById('settings-btn');
+        settingsBtn.click();
+        expect(visible('settings-modal')).toBe(true);
+        document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
+        expect(visible('settings-modal')).toBe(false);
+        expect(document.activeElement).toBe(settingsBtn);
+
+        const dkimInfoBtn = document.getElementById('dkim-info-btn');
+        dkimInfoBtn.click();
+        expect(visible('dkim-info-modal')).toBe(true);
+        document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
+        expect(visible('dkim-info-modal')).toBe(false);
+        expect(document.activeElement).toBe(dkimInfoBtn);
     });
 });

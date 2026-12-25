@@ -38,7 +38,7 @@ export function renderMailSubdomains(data) {
         return;
     }
 
-    const spoofable = data.found.filter(f => f.spoofable === true).length;
+    const spoofable = data.found.filter(f => f.spoofable === true && (f.sends || f.receives)).length;
     const dangling = data.found.filter(f => f.danglingCname === true).length;
     if (badge) {
         if (dangling > 0) {
@@ -68,14 +68,19 @@ export function renderMailSubdomains(data) {
             ? html`<div class="mailsub-cname-detail">CNAME → ${breakableHost(f.cname)}${f.takeoverProvider ? ` (${f.takeoverProvider})` : ''}</div>`
             : raw('');
         const policy = f.policy === 'unknown' ? '—' : f.policy;
-        const status = f.spoofable === null
-            ? html`<span class="tag tag--unknown lookalike-kind">${t.mailsub_unknown}</span>`
-            : f.spoofable
-                ? html`<span class="tag tag--warning lookalike-kind">${t.mailsub_spoofable}</span>`
-                : html`<span class="tag tag--provider lookalike-kind">${t.mailsub_protected}</span>`;
+        const hasMail = Boolean(f.sends || f.receives);
+        const status = !hasMail
+            ? raw('')
+            : f.spoofable === null
+                ? html`<span class="tag tag--unknown lookalike-kind">${t.mailsub_unknown}</span>`
+                : f.spoofable
+                    ? html`<span class="tag tag--warning lookalike-kind">${t.mailsub_spoofable}</span>`
+                    : html`<span class="tag tag--provider lookalike-kind">${t.mailsub_protected}</span>`;
         const takeoverTag = f.danglingCname
-            ? html` <span class="tag tag--danger lookalike-kind mailsub-takeover-tag">${f.takeoverProvider ? fill(t.mailsub_takeover_provider, { provider: f.takeoverProvider }) : t.mailsub_dangling_cname}</span>`
-            : raw('');
+            ? html`${hasMail ? ' ' : ''}<span class="tag tag--danger lookalike-kind mailsub-takeover-tag">${f.takeoverProvider ? fill(t.mailsub_takeover_provider, { provider: f.takeoverProvider }) : t.mailsub_dangling_cname}</span>`
+            : f.takeoverState === 'wildcard_saas'
+                ? html`${hasMail ? ' ' : ''}<span class="tag tag--unknown lookalike-kind mailsub-takeover-tag" title="${t.mailsub_wildcard_saas_hint || ''}">${fill(t.mailsub_wildcard_saas, { provider: f.takeoverProvider || 'SaaS' })}</span>`
+                : raw('');
         const auditLabel = fill(t.audit_domain_title, { domain: f.name });
         return html`<tr>
             <td class="lookalike-domain">${breakableHost(f.name)}<button type="button" class="audit-inline-btn" data-audit-domain="${f.name}" title="${auditLabel}" aria-label="${auditLabel}">${raw(AUDIT_ICON_SVG)}</button></td>

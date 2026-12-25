@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach } from 'vitest';
 import { File } from 'node:buffer';
+import { ensureLanguage } from '../i18n.js';
 import { handleReportFile, initDmarcReportPanel } from './dmarcReportPanel.js';
 
 const XML = `<?xml version="1.0"?>
@@ -85,5 +86,18 @@ describe('panel del visor de informes DMARC (jsdom)', () => {
             new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
         );
         expect(clicked).toBe(1);
+    });
+
+    it('formatea las fechas del periodo con el locale activo (de-DE en alemán, no en-US)', async () => {
+        localStorage.setItem('lang', 'de');
+        await ensureLanguage('de');
+        const jan25Xml = XML
+            .replace('<begin>1767225600</begin>', '<begin>1769342400</begin>')
+            .replace('<end>1767311999</end>', '<end>1769428800</end>');
+        await handleReportFile(fileOf(jan25Xml, 'bericht.xml'));
+        const text = document.getElementById('rua-results').textContent;
+        const expectedBegin = new Date(1769342400 * 1000).toLocaleDateString('de-DE');
+        expect(text).toContain(expectedBegin);
+        expect(text).not.toContain('1/25/2026');
     });
 });

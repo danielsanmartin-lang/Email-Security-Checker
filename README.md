@@ -302,7 +302,11 @@ Every push/PR runs in CI through GitHub Actions:
 
 > Details of recent versions now live in **[CHANGELOG.md](CHANGELOG.md)** (Keep a Changelog format, written in Spanish). The long history is kept below for compatibility.
 
-### v5.7.0 — Working Quad9, more careful wording and a privacy note (current)
+### v5.8.0 — DNS/RFC precision, live remediation, JSON export, TTLs & light/dark theme (current)
+
+See **[CHANGELOG.md](CHANGELOG.md)**. In short: fixes 7 confirmed bugs (Markdown RBL count, MX IP country `cc`, scorecard jump links, CNAME-chased false mail subdomains, CT/RDAP cache clearing on force refresh, 256-byte TXT chunk off-by-one, and German RUA date formatting); adds RFC precision upgrades (case-insensitive SPF boundary, per-chunk 255-byte checks, SEG bypass with self/unknown MX, defensive lockdown checks on DNS-linked own lookalikes, wildcard SaaS vs NXDOMAIN takeover distinction, IPv6 `AAAA` autodiscover, duplicate `_mta-sts`/`_smtp._tls` TXT detection, and visible DNS TTLs); ships a live Remediation Plan panel, full Markdown parity, JSON export, quick panel navigation, findings severity filter, `popstate` + Copy Link, light/dark theme, minified CSS build and 180×180 `apple-touch-icon.png`; and removes the manual "It's ours" button.
+
+### v5.7.0 — Working Quad9, more careful wording and a privacy note
 
 See **[CHANGELOG.md](CHANGELOG.md)**. In short: Quad9 works again (RFC 8484 binary format); certificates are looked up through the app's own service first, with a cache; a lookalike domain is high risk only if it can send email, and can be marked as your own; the texts no longer claim more than DNS can show; and the footer carries a privacy note.
 

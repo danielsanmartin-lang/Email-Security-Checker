@@ -14,15 +14,27 @@ export function escapeHtml(str) {
 }
 
 /**
- * Extrae el valor de un registro TXT de la respuesta DoH.
+ * Extrae cada tramo `<character-string>` de un registro TXT de la respuesta DoH.
+ * RFC 1035 §3.3.14 limita cada tramo individual a 255 octetos, aunque el registro completo
+ * concatenado supere ese tamaño.
+ * @param {string} data
+ * @returns {string[]}
+ */
+export function extractTxtChunks(data) {
+    if (!data) return [];
+    const str = String(data);
+    const matches = [...str.matchAll(/"([^"\\]*(?:\\.[^"\\]*)*)"/g)];
+    if (matches.length > 0) return matches.map(m => m[1]);
+    return [str.replace(/"/g, '')];
+}
+
+/**
+ * Extrae el valor concatenado de un registro TXT de la respuesta DoH.
  * El campo `data` puede venir como varias cadenas entrecomilladas concatenadas
- * (p. ej. `"v=spf1 ..." "..."`) o con comillas simples. Concatena todas las partes.
+ * (p. ej. `"v=spf1 ..." "..."`) o sin comillas. Concatena todas las partes.
  */
 export function extractTxtValue(data) {
-    if (!data) return '';
-    const matches = [...data.matchAll(/"([^"\\]*(?:\\.[^"\\]*)*)"/g)];
-    if (matches.length > 0) return matches.map(m => m[1]).join('');
-    return data.replace(/"/g, '');
+    return extractTxtChunks(data).join('');
 }
 
 // Cada entry lleva `index` = su posición dentro del registro. Sin él no se puede

@@ -42,7 +42,8 @@ import {
     dkimDetailsView,
     daneHostView,
     mxNetworkView,
-    vendorNote
+    vendorNote,
+    formatTtl
 } from './viewmodel.js';
 import { buildRemediation } from './remediation.js';
 
@@ -802,6 +803,7 @@ export function generateReportHTML() {
                         return `${i.ip}${asnParts.length ? ` · ${asnParts.join(' ')}` : ''}`;
                     });
                     const flags = [
+                        formatTtl(mx.ttl) ? `TTL ${formatTtl(mx.ttl)}` : null,
                         net.cname ? `CNAME → ${net.cname}` : null,
                         net.unresolved ? t.mx_unresolved_badge : null,
                         net.hasPrivateIp ? t.mx_private_ip_badge : null
@@ -819,7 +821,7 @@ export function generateReportHTML() {
 
             <!-- SPF Records Section -->
             <h2 style="color: #1e3a8a; margin-top: 25px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; font-family: sans-serif;">⚙️ 2. ${t.panel_spf_title}</h2>
-            <p style="font-family: sans-serif; font-size: 13px; color: #475569; margin-bottom: 8px; text-align: left;"><strong>${rawRecordLabel}:</strong></p>
+            <p style="font-family: sans-serif; font-size: 13px; color: #475569; margin-bottom: 8px; text-align: left;"><strong>${rawRecordLabel}:</strong>${formatTtl(currentResult.spfData && currentResult.spfData.ttl) ? ` <span style="color:#64748b;font-size:12px;">(TTL ${escapeHtml(formatTtl(currentResult.spfData.ttl))})</span>` : ''}</p>
             <div style="background-color: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px; font-family: monospace; font-size: 12.5px; color: #1e293b; margin-bottom: 15px; word-break: break-all; text-align: left;">
                 ${escapeHtml(currentResult.spfRaw) || t.no_spf_record}
             </div>
@@ -878,7 +880,7 @@ export function generateReportHTML() {
 
             <!-- DMARC Records Section -->
             <h2 style="color: #1e3a8a; margin-top: 25px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; font-family: sans-serif;">🎯 3. ${t.panel_dmarc_title}</h2>
-            <p style="font-family: sans-serif; font-size: 13px; color: #475569; margin-bottom: 8px; text-align: left;"><strong>${rawRecordLabel}:</strong></p>
+            <p style="font-family: sans-serif; font-size: 13px; color: #475569; margin-bottom: 8px; text-align: left;"><strong>${rawRecordLabel}:</strong>${formatTtl(currentResult.dmarcData && currentResult.dmarcData.ttl) ? ` <span style="color:#64748b;font-size:12px;">(TTL ${escapeHtml(formatTtl(currentResult.dmarcData.ttl))})</span>` : ''}</p>
             <div style="background-color: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px; font-family: monospace; font-size: 12.5px; color: #1e293b; margin-bottom: 15px; word-break: break-all; text-align: left;">
                 ${escapeHtml(currentResult.dmarcRaw) || t.no_dmarc_record}
             </div>
@@ -1027,7 +1029,8 @@ function renderSpfTreeMarkdown(tree, t, indent = '') {
 }
 
 /**
- * Genera el informe completo de auditoría en formato Markdown (GFM).
+ * Genera el informe completo de auditoría en formato Markdown (GFM), en paridad de
+ * secciones y datos con generateReportHTML().
  * @returns {string}
  */
 export function generateReportMarkdown() {
@@ -1039,18 +1042,25 @@ export function generateReportMarkdown() {
     const d = (currentResult.scannedAt ? new Date(currentResult.scannedAt) : new Date()).toLocaleDateString(locale);
     const sc = currentResult.scoreCard || { score: 0, grade: 'F', findings: [], posture: { key: 'unknown' } };
     const lines = [];
+    const noteText = (n) => Object.entries(n.vars || {})
+        .reduce((acc, [k, v]) => acc.split(`{${k}}`).join(String(v)), t[n.key] || n.key);
+    const ttlSuffix = (ttl) => (formatTtl(ttl) ? ` *(TTL ${formatTtl(ttl)})*` : '');
 
     lines.push(`# ${t.report_main_title} — ${currentDomain}`, '');
     lines.push(`- **${t.report_domain_label}:** ${currentDomain}`);
     lines.push(`- **${t.report_date_label}:** ${d}`);
     lines.push(`- **${t.score_title_panel}:** **${sc.grade}** (${sc.score}/100) — ${t.posture_label}: ${postureText(t, sc.posture)}`);
     lines.push(`- **${t.report_benchmark_label}:** ${benchmarkText(t, sc.grade)}`);
-    lines.push(`- **${t.score_cat_filtering}:** ${filteringText(t, sc.filtering)}`);
-    lines.push(`- **${t.transport_chip_label}:** ${sc.transport ? (sc.transport.applicable ? sc.transport.grade : t.transport_not_applicable) : t.score_unevaluable}`);
+    lines.push(`- **${t.score_cat_filtering}:** ${filteringText(t, sc.filtering)}${sc.filtering && sc.filtering.score != null ? ` (${sc.filtering.score}/100)` : ''}`);
+    lines.push(`- **${t.transport_chip_label}:** ${sc.transport ? (sc.transport.applicable ? `${sc.transport.grade} (${sc.transport.score}/100)` : t.transport_not_applicable) : t.score_unevaluable}`);
     lines.push(`- **${t.summary_provider}:** ${displayProvider(currentResult, t)} (${formatProviderSource(currentResult.providerSource, t)})`);
     lines.push(`- **${t.summary_dmarc}:** ${dmarcPolicySummary(currentResult, t)}`);
     if (currentResult.mailHosting) {
         lines.push(`- **${t.summary_mail_hosting}:** ${displayMailHosting(currentResult.mailHosting, t)}`);
+    }
+    if (currentResult.spfServices) {
+        const svcCount = currentResult.spfServices.length;
+        lines.push(`- **${t.report_authorized_services}:** ${svcCount} ${svcCount === 1 ? (t.detected_singular || t.detected_plural) : t.detected_plural}`);
     }
     if (state.pendingBackground) {
         lines.push('', `> ⚠ ${t.export_bg_pending_warn}`);
@@ -1067,13 +1077,13 @@ export function generateReportMarkdown() {
     const formula = scoreFormula(t, sc, locale);
     if (formula) {
         lines.push('', `## ${t.method_report_title}`, '');
+        if (t.method_what_body) lines.push(t.method_what_body, '');
         if (formula.formula) lines.push(`\`${formula.formula}\``, '');
         if (formula.cap) lines.push(`> ${t.method_this_cap} ${formula.cap}`, '');
         lines.push(`**${formula.final}** — ${gradeMeaning(t, sc.grade)}`);
     }
 
-    // 1. MX
-    // v5.4: ataques más probables (con la tarjeta de suplantación) e inicio de sesión.
+    // Posibles ataques (con la tarjeta de suplantación)
     lines.push('', `## ${t.panel_attacks_title}`, '', `> ${t.attacks_intro}`, '');
     const spoof = spoofingView(currentResult, currentDomain, t);
     if (spoof) {
@@ -1094,13 +1104,65 @@ export function generateReportMarkdown() {
         lines.push(t.attacks_none);
     }
     if (attacks.pending) lines.push('', `> ⚠ ${t.attacks_pending_lookalikes}`);
-    const idv = identityView(currentResult.identity, t, currentResult.mailHosting && currentResult.mailHosting.platform);
+
+    // Hospedaje del correo
+    const mh = currentResult.mailHosting;
+    if (mh) {
+        const evidence = mailHostingEvidence(mh, t).map(e => `${e.label}: ${e.value}`).join(' · ');
+        const conf = mh.kind === 'undetermined'
+            ? ''
+            : ` (${t.confidence_label}: ${t[`awareness_level_${mh.level}`] || mh.level} ${Math.round(mh.confidence * 100)}%)`;
+        lines.push('', `## ${t.panel_mail_hosting_label}`, '');
+        lines.push(`- **${t.inbound_filter_label}:** ${displayInboundFilter(currentResult, t)}`);
+        lines.push(`- **${t.mailbox_platform_label}:** ${mailHostingPlatform(mh, t)}${mh.tenant ? ` (${t.mh_tenant_label}: ${mh.tenant})` : ''}`);
+        if (mh.entraTenant) lines.push(`  - **${t.mh_entra_label}:** ${entraTenantText(mh, t)}`);
+        lines.push(`- **${t.panel_mail_hosting_label}:** ${displayMailHosting(mh, t)}${conf} — ${mailHostingDetail(mh, t)}`);
+        if (evidence) lines.push(`  - *${t.evidence}: ${evidence}*`);
+        for (const n of mailHostingNotes(mh, t)) lines.push(`- ⚠ ${n}`);
+    }
+
+    // Inicio de sesión (Identidad)
+    const idv = identityView(currentResult.identity, t, mh && mh.platform);
     if (idv) {
         lines.push('', `## ${t.identity_label}`, '', `- **${idv.value}**${idv.detail ? ` — ${idv.detail}` : ''}`);
         for (const n of idv.notes) lines.push(`- ${n}`);
         if (idv.hints.length) lines.push(`- **${t.identity_dns_hint_label}:** ${idv.hints.join(' · ')}`);
     }
 
+    // Capas de seguridad (SEG / ICES)
+    lines.push('', `## ${t.panel_security_title}`, '');
+    const formatLayerMd = (entry, label, inconclusiveLabel) => {
+        const isInc = typeof entry.score === 'number' && entry.score < 0.5;
+        const lvl = t[`awareness_level_${entry.level}`] || entry.level || '';
+        const pct = typeof entry.score === 'number' ? ` ${Math.round(entry.score * 100)}%` : '';
+        const confStr = lvl ? ` (${t.confidence_label}: ${lvl}${pct})` : '';
+        const ev = Array.isArray(entry.evidence) && entry.evidence.length
+            ? entry.evidence.map(e => `${t[`seg_signal_${e.signal}`] || e.signal}: ${e.value}`).join(' · ')
+            : (entry.source || '');
+        const out = [`- **${isInc ? inconclusiveLabel : label}:** ${entry.name}${confStr}`];
+        if (ev) out.push(`  - *${t.evidence}: ${ev}*`);
+        if (isInc) out.push(`  - ⚠ ${t.seg_low_confidence_note}`);
+        if (entry.unconfirmed) out.push(`  - ⚠ ${t.seg_unconfirmed_mx}`);
+        return out;
+    };
+    if ((currentResult.segList && currentResult.segList.length) || (currentResult.icesList && currentResult.icesList.length)) {
+        for (const seg of currentResult.segList || []) lines.push(...formatLayerMd(seg, t.report_seg_label, t.seg_inconclusive));
+        for (const ices of currentResult.icesList || []) lines.push(...formatLayerMd(ices, t.ices_detected, t.ices_inconclusive));
+    } else {
+        lines.push(`${t.no_seg_ices_detected}. ${t.no_seg_ices_detail}`);
+        if (t.ices_api_blindspot) lines.push('', `*${t.ices_api_blindspot}*`);
+    }
+
+    // Servicios terceros autorizados en SPF
+    if (currentResult.spfServices && currentResult.spfServices.length > 0) {
+        lines.push('', `## ${t.report_services_title}`, '');
+        for (const svc of currentResult.spfServices) {
+            const desc = serviceDescription(t, svc);
+            lines.push(`- **${svc.name}** (${getCategoryLabel(svc, lang)}) — ${desc} (${t.report_spf_rule}: \`${svc.raw}\`)`);
+        }
+    }
+
+    // 1. MX
     lines.push('', `## 1. ${t.panel_mx_title}`, '');
     if (currentResult.mxRecords && currentResult.mxRecords.length > 0) {
         lines.push(`| ${mdCell(t.report_priority_label)} | Host | IPs / ASN | Flags |`, '| --- | --- | --- | --- |');
@@ -1111,6 +1173,7 @@ export function generateReportMarkdown() {
                 return asn ? `${i.ip} (${asn})` : i.ip;
             }).join(', ') || '—';
             const flags = [
+                formatTtl(mx.ttl) ? `TTL ${formatTtl(mx.ttl)}` : null,
                 net.cname ? `CNAME → ${net.cname}` : null,
                 net.unresolved ? t.mx_unresolved_badge : null,
                 net.hasPrivateIp ? t.mx_private_ip_badge : null
@@ -1121,17 +1184,8 @@ export function generateReportMarkdown() {
         lines.push(t.no_mx_records);
     }
 
-    // Security layers (SEG / ICES)
-    lines.push('', `## ${t.panel_security_title}`, '');
-    if ((currentResult.segList && currentResult.segList.length) || (currentResult.icesList && currentResult.icesList.length)) {
-        for (const seg of currentResult.segList || []) lines.push(`- **${t.report_seg_label}:** ${seg.name}`);
-        for (const ices of currentResult.icesList || []) lines.push(`- **${t.ices_detected}:** ${ices.name}`);
-    } else {
-        lines.push(`${t.no_seg_ices_detected}. ${t.no_seg_ices_detail}`);
-    }
-
     // 2. SPF
-    lines.push('', `## 2. ${t.panel_spf_title}`, '');
+    lines.push('', `## 2. ${t.panel_spf_title}${ttlSuffix(currentResult.spfData && currentResult.spfData.ttl)}`, '');
     lines.push('```text', currentResult.spfRaw || t.no_spf_record, '```');
     if (currentResult.spfLookups !== undefined) {
         lines.push('', `**${t.report_dns_lookups}:** ${currentResult.spfLookups}/10`);
@@ -1155,22 +1209,42 @@ export function generateReportMarkdown() {
     }
 
     // 3. DMARC
-    lines.push('', `## 3. ${t.panel_dmarc_title}`, '');
+    lines.push('', `## 3. ${t.panel_dmarc_title}${ttlSuffix(currentResult.dmarcData && currentResult.dmarcData.ttl)}`, '');
     lines.push('```text', currentResult.dmarcRaw || t.no_dmarc_record, '```');
     if (currentResult.dmarcParsed) {
         const dRec = currentResult.dmarcParsed;
         lines.push('', `- **${t.dmarc_policy_p}:** ${dRec.p || 'none'}`);
         if (dRec.sp) lines.push(`- **${t.dmarc_policy_sp}:** ${dRec.sp}`);
         if (dRec.np) lines.push(`- **${t.dmarc_policy_np}:** ${dRec.np}`);
-        if (dRec.t) lines.push(`- **${t.dmarc_policy_t}:** ${dRec.t}`);
+        if (dRec.t) lines.push(`- **${t.dmarc_policy_t}:** ${dRec.t === 'y' ? t.dmarc_testing_yes : t.dmarc_testing_no}`);
+        if (dRec.psd) lines.push(`- **${t.dmarc_policy_psd}:** ${dRec.psd}`);
+        if (dRec.pct) lines.push(`- **${t.dmarc_policy_pct}:** ${dRec.pct}% (${t.dmarc_tag_removed_badge})`);
         if (dRec.adkim) lines.push(`- **${t.dmarc_alignment_dkim}:** ${dRec.adkim === 's' ? t.strict_label : t.relaxed_label}`);
         if (dRec.aspf) lines.push(`- **${t.dmarc_alignment_spf}:** ${dRec.aspf === 's' ? t.strict_label : t.relaxed_label}`);
         lines.push(`- **${t.dmarc_applicable_label}:** ${dmarcPolicySummary(currentResult, t)}`);
+        if (currentResult.dmarcOrgDomain && currentResult.dmarcOrgDomain !== String(currentDomain).toLowerCase()) {
+            lines.push(`- **${t.dmarc_org_domain_label}:** \`${currentResult.dmarcOrgDomain}\``);
+        }
     }
+    lines.push('', `### ${t.panel_dmarc_reporting_title}`, '');
     if ((currentResult.dmarcRua && currentResult.dmarcRua.length) || (currentResult.dmarcRuf && currentResult.dmarcRuf.length)) {
-        lines.push('', `### ${t.panel_dmarc_reporting_title}`, '');
-        for (const r of currentResult.dmarcRua || []) lines.push(`- RUA: \`${r}\``);
-        for (const r of currentResult.dmarcRuf || []) lines.push(`- RUF: \`${r}\``);
+        for (const r of currentResult.dmarcRua || []) {
+            const rep = identifyDMARCReporter(r);
+            lines.push(`- RUA: \`${r}\`${rep ? ` **(${t.tool_label}: ${rep})**` : ''}`);
+        }
+        for (const r of currentResult.dmarcRuf || []) {
+            const rep = identifyDMARCReporter(r);
+            lines.push(`- RUF: \`${r}\`${rep ? ` **(${t.tool_label}: ${rep})**` : ''}`);
+        }
+    } else {
+        lines.push(t.no_dmarc_reporting);
+    }
+    if (currentResult.dmarcExternalAuth && currentResult.dmarcExternalAuth.length > 0) {
+        lines.push('', `#### ${t.report_dmarc_ext_auth_title}`, '');
+        for (const a of currentResult.dmarcExternalAuth) {
+            const label = a.authorized === true ? t.report_dmarc_ext_authorized : a.authorized === false ? t.report_dmarc_ext_unauthorized : t.report_dmarc_ext_unknown;
+            lines.push(`- \`${a.destDomain}\`: **${label}**`);
+        }
     }
 
     // 4. DKIM
@@ -1180,7 +1254,8 @@ export function generateReportMarkdown() {
         for (const dkim of dkimRecs) {
             const details = dkimDetailsView(dkim, t);
             const meta = details.bitsLabel ? `${details.algorithmLabel} (${details.bitsLabel})` : details.algorithmLabel;
-            lines.push(`- **${dkim.selector}** — ${meta} · **${details.statusLabel}**${details.cname ? ` · CNAME → \`${details.cname}\`` : ''}`);
+            const dkimTtl = formatTtl(dkim.ttl) ? ` · TTL ${formatTtl(dkim.ttl)}` : '';
+            lines.push(`- **${dkim.selector}** — ${meta} · **${details.statusLabel}**${dkimTtl}${details.cname ? ` · CNAME → \`${details.cname}\`` : ''}`);
             lines.push('', '```text', dkim.record, '```', '');
         }
     } else {
@@ -1188,7 +1263,7 @@ export function generateReportMarkdown() {
     }
 
     // 5. BIMI
-    lines.push('', `## 5. ${t.panel_bimi_title}`, '');
+    lines.push('', `## 5. ${t.panel_bimi_title}${ttlSuffix(currentResult.bimiRecord && currentResult.bimiRecord.ttl)}`, '');
     if (currentResult.bimiRecord && !currentResult.bimiRecord.error && currentResult.bimiRecord.record) {
         lines.push('```text', currentResult.bimiRecord.record, '```');
         lines.push(`- **${t.bimi_vmc_label}:** ${currentResult.bimiRecord.vmc || t.bimi_vmc_missing}`);
@@ -1199,8 +1274,34 @@ export function generateReportMarkdown() {
     // 6. Advanced DNS
     lines.push('', `## 6. ${t.panel_advanced_dns_title}`, '');
     const mtaView = MTA_STS_STATE_VIEW[mtaStsState(currentResult)];
-    lines.push(`- **${t.adv_mta_sts_title}:** ${t[mtaView.key]}`);
-    lines.push(`- **${t.adv_tls_rpt_title}:** ${currentResult.tlsRpt ? t.adv_tls_rpt_configured : t.adv_tls_rpt_not_configured}`);
+    lines.push(`- **${t.adv_mta_sts_title}:** ${t[mtaView.key]}${ttlSuffix(currentResult.mtaSts && currentResult.mtaSts.ttl)}`);
+    if (currentResult.mtaSts) {
+        if (currentResult.mtaSts.id) lines.push(`  - **${t.adv_mta_sts_id}:** \`${currentResult.mtaSts.id}\``);
+        lines.push(`  - \`${currentResult.mtaSts.record}\``);
+        const pol = currentResult.mtaSts.policy || {};
+        if (pol.url) lines.push(`  - **${t.adv_mta_sts_policy_url}:** ${pol.url}`);
+        if (pol.mode) lines.push(`  - **${t.adv_mta_sts_policy_mode}:** \`${pol.mode}\``);
+        if (pol.error) lines.push(`  - **${t.adv_mta_sts_policy_error}:** ${pol.error}`);
+    }
+    const tlsStatus = !currentResult.tlsRpt
+        ? t.adv_tls_rpt_not_configured
+        : currentResult.tlsRpt.multiple
+            ? t.adv_tls_rpt_multiple
+            : t.adv_tls_rpt_configured;
+    lines.push(`- **${t.adv_tls_rpt_title}:** ${tlsStatus}${ttlSuffix(currentResult.tlsRpt && currentResult.tlsRpt.ttl)}`);
+    if (currentResult.tlsRpt) {
+        lines.push(`  - \`${currentResult.tlsRpt.record}\``);
+        for (const r of currentResult.tlsrptReporters || []) {
+            lines.push(`  - **${t.adv_tls_rpt_dest}:** \`${r.uri}\`${r.reporter ? ` (${r.reporter})` : ''}`);
+        }
+    }
+    if (currentResult.nsProvider || (currentResult.nsRecords && currentResult.nsRecords.length > 0)) {
+        lines.push(`- **${t.adv_ns_title}:** ${currentResult.nsProvider ? currentResult.nsProvider.name : '—'}`);
+        if (currentResult.nsProvider && currentResult.nsProvider.hint) lines.push(`  - *${currentResult.nsProvider.hint}*`);
+        if (currentResult.nsRecords && currentResult.nsRecords.length > 0) {
+            lines.push(`  - **${t.adv_ns_servers}:** \`${currentResult.nsRecords.join('`, `')}\``);
+        }
+    }
     if (currentResult.dnssec) {
         const dStatus = dnssecState(currentResult.dnssec);
         const dLabel = dStatus === 'validated' ? t.adv_dnssec_signed : dStatus === 'unvalidated' ? t.adv_dnssec_unvalidated : t.adv_dnssec_unsigned;
@@ -1220,12 +1321,36 @@ export function generateReportMarkdown() {
     } else {
         lines.push(`- **${t.adv_dane_title}:** ${t.adv_dane_not_configured}`);
     }
+    const srv = currentResult.srvRecords || {};
+    const srvKeys = Object.keys(srv).filter(k => srv[k] && srv[k].length > 0);
+    if (srvKeys.length > 0) {
+        lines.push(`- **${t.adv_srv_title}:**`);
+        for (const k of srvKeys) {
+            for (const r of srv[k]) lines.push(`  - \`${k}\`: \`${r.target || ''}:${r.port || ''}\``);
+        }
+    }
+    if (currentResult.txtVerifications && currentResult.txtVerifications.length > 0) {
+        lines.push('', `### ${t.adv_txt_title}`, '');
+        lines.push(`| ${mdCell(t.report_col_name)} | ${mdCell(t.report_col_category)} | ${mdCell(t.report_col_record)} |`, '| --- | --- | --- |');
+        for (const v of currentResult.txtVerifications) {
+            lines.push(`| **${mdCell(v.name)}** | ${mdCell(t.category_defaults[v.category] || v.category)} | \`${mdCell(v.record)}\` |`);
+        }
+    }
 
     // RBL
     if (currentResult.rblResults && currentResult.rblResults.length > 0) {
-        const { listed } = rblListedCount(currentResult.rblResults);
+        const listed = rblListedCount(currentResult.rblResults);
         lines.push('', `## ${t.panel_reputation_title}`, '');
         lines.push(`- **${t.report_rbl_title}:** ${listed > 0 ? t.report_rbl_listed.split('{n}').join(String(listed)) : t.report_rbl_clean}`);
+        for (const mxRes of currentResult.rblResults) {
+            if (!mxRes.checks || !mxRes.checks.length) continue;
+            const summary = mxRes.checks.map(c => {
+                const st = rblCheckStatus(c);
+                const badge = st === 'listed' ? t.rbl_badge_listed : st === 'error' ? t.rbl_badge_inconclusive : t.rbl_badge_clean;
+                return `${c.rbl}: ${badge}`;
+            }).join(' · ');
+            lines.push(`  - \`${mxRes.host}\`${mxRes.ip ? ` (${mxRes.ip})` : ''}: ${summary}`);
+        }
     }
 
     // Awareness
@@ -1234,21 +1359,51 @@ export function generateReportMarkdown() {
         lines.push('', `## ${t.panel_awareness_title}`, '');
         if (ar.detectedVendors && ar.detectedVendors.length > 0) {
             for (const v of ar.detectedVendors) {
-                lines.push(`- **${v.displayName}** (${Math.round(v.score * 100)}%)`);
+                const lvl = t[`awareness_level_${v.level}`] || v.level;
+                const ev = (v.evidence || []).map(e => `${t[`awareness_signal_${e.signal}`] || e.signal}: ${e.value}`).join(' · ');
+                lines.push(`- **${v.displayName}** — ${lvl} (${Math.round(v.score * 100)}%)`);
+                if (ev) lines.push(`  - *${t.awareness_evidence_label}: ${ev}*`);
+                const vNote = vendorNote(v, t);
+                if (vNote) lines.push(`  - ${t.awareness_vendor_notes}: ${vNote}`);
             }
         } else {
             lines.push(t.awareness_no_vendors);
         }
+        if (ar.indirectSignals && ar.indirectSignals.length > 0) {
+            lines.push('', `### ${t.awareness_indirect_title}`, '', t.awareness_indirect_desc, '');
+            for (const v of ar.indirectSignals) {
+                const ev = (v.evidence || []).map(e => `${t[`awareness_signal_${e.signal}`] || e.signal}: ${e.value}`).join(' · ');
+                lines.push(`- **${v.displayName}** — ${ev}`);
+            }
+        }
+        if (ar.spfPermError) lines.push('', `> ⚠ **SPF PermError:** ${t.awareness_spf_perm_error}`);
+        if (ar.dnsIncomplete) lines.push('', `> ⚠ ${(t.awareness_dns_incomplete || '').split('{n}').join(String(ar.dnsFailedQueries || 0))}`);
+        if (t.awareness_blind_spot_ms) lines.push('', `> **${t.awareness_blind_spot}:** ${t.awareness_blind_spot_ms}`);
     }
 
     // Lookalikes
     const lk = currentResult.lookalikeResult;
     if (lk && Array.isArray(lk.found) && lk.found.length > 0) {
         lines.push('', `## ${t.panel_lookalike_title}`, '');
+        lines.push(t.lookalike_intro.split('{checked}').join(String(lk.checked)), '');
+        for (const a of lookalikeAlerts(lk.found, t, locale)) {
+            lines.push(`> ⚠ **${a.title}** ${a.text}`, '');
+        }
         const risk = new Map(lk.found.map(f => [f, lookalikeRiskView(f, t, locale)]));
-        lines.push(`| ${mdCell(t.lookalike_col_domain)} | ${mdCell(t.lookalike_col_technique)} | ${mdCell(t.lookalike_col_risk)} |`, '| --- | --- | --- |');
-        for (const f of lk.found) {
-            lines.push(`| \`${mdCell(f.domain)}\` | ${mdCell(t[`lookalike_technique_${f.technique}`] || f.technique)} | ${mdCell(risk.get(f).text)} |`);
+        const sorted = lk.found.map((f, i) => [f, i])
+            .sort(([a, i], [b, j]) => (RISK_RANK[risk.get(a).level] - RISK_RANK[risk.get(b).level]) || (i - j))
+            .map(([f]) => f);
+        lines.push(
+            `| ${mdCell(t.lookalike_col_domain)} | ${mdCell(t.lookalike_col_technique)} | ${mdCell(t.lookalike_col_mx)} | ${mdCell(t.lookalike_col_risk)} | ${mdCell(t.lookalike_col_age)} | ${mdCell(t.lookalike_col_cert)} |`,
+            '| --- | --- | --- | --- | --- | --- |'
+        );
+        for (const f of sorted) {
+            const rv = risk.get(f);
+            const riskCell = rv.reasons.length ? `**${rv.text}** (${rv.reasons.join(' · ')})` : `**${rv.text}**`;
+            const ageV = lookalikeAgeView(f, t, locale);
+            const certV = lookalikeCertView(f, t, locale);
+            const certStr = certV ? `${certV.text}${f.cert && f.cert.issuer ? ` · ${f.cert.issuer}` : ''}` : '—';
+            lines.push(`| \`${mdCell(f.domain)}\` | ${mdCell(t[`lookalike_technique_${f.technique}`] || f.technique)} | \`${mdCell(f.mx[0] || '—')}\` | ${mdCell(riskCell)} | ${mdCell(ageV ? ageV.text : '—')} | ${mdCell(certStr)} |`);
         }
     }
 
@@ -1257,29 +1412,76 @@ export function generateReportMarkdown() {
     if (ms && Array.isArray(ms.found) && ms.found.length > 0) {
         lines.push('', `## ${t.panel_mail_subdomains_title}`, '');
         lines.push(`| ${mdCell(t.mailsub_col_name)} | ${mdCell(t.mailsub_col_mail)} | ${mdCell(t.mailsub_col_policy)} | ${mdCell(t.mailsub_col_status)} |`, '| --- | --- | --- | --- |');
+        const fillN = (text, vars) => Object.entries(vars).reduce((acc, [k, v]) => acc.split(`{${k}}`).join(String(v)), String(text || ''));
         for (const f of ms.found) {
             const mail = [f.sends ? t.mailsub_sends : null, f.receives ? t.mailsub_receives : null].filter(Boolean).join(' · ') || '—';
             const extra = [
                 f.spfServices?.length ? `SPF: ${f.spfServices.join(', ')}` : null,
-                f.cname ? `CNAME → ${f.cname}` : null
+                f.cname ? `CNAME → ${f.cname}${f.takeoverProvider ? ` (${f.takeoverProvider})` : ''}` : null
             ].filter(Boolean).join(' · ');
-            const statusBase = f.spoofable === null ? t.mailsub_unknown : f.spoofable ? t.mailsub_spoofable : t.mailsub_protected;
-            const status = f.danglingCname ? `${statusBase} · ${t.mailsub_dangling_cname}` : statusBase;
+            const hasMail = Boolean(f.sends || f.receives);
+            const statusBase = !hasMail ? '' : f.spoofable === null ? t.mailsub_unknown : f.spoofable ? t.mailsub_spoofable : t.mailsub_protected;
+            const tkText = f.danglingCname
+                ? (f.takeoverProvider ? fillN(t.mailsub_takeover_provider, { provider: f.takeoverProvider }) : t.mailsub_dangling_cname)
+                : f.takeoverState === 'wildcard_saas'
+                    ? fillN(t.mailsub_wildcard_saas, { provider: f.takeoverProvider || 'SaaS' })
+                    : '';
+            const status = [statusBase, tkText].filter(Boolean).join(' · ') || '—';
             lines.push(`| \`${mdCell(f.name)}\` | ${mdCell(extra ? `${mail} (${extra})` : mail)} | ${mdCell(f.policy || '—')} | ${mdCell(status)} |`);
         }
     }
 
     // Remediation Annex
     const remediations = buildRemediation(currentResult, String(currentDomain).toLowerCase());
+    lines.push('', `## ${t.report_remediation_title}`, '');
     if (remediations.length > 0) {
-        lines.push('', `## ${t.report_remediation_title}`, '');
         lines.push(t.report_remediation_intro, '');
         for (const r of remediations) {
-            lines.push(`### \`${r.host}\` (${r.type})`, '', '```text', r.value, '```', '');
+            lines.push(`### \`${r.host}\` (${r.type})`, '', '```text', r.value, '```');
+            for (const n of r.notes || []) lines.push(`- ${noteText(n)}`);
+            lines.push('');
         }
+    } else {
+        lines.push(t.report_remediation_none, '');
     }
 
     return `${lines.join('\n')}\n`;
+}
+
+/**
+ * Genera una instantánea JSON estructurada del resultado de la auditoría y su plan de remediación.
+ * @returns {string}
+ */
+export function generateReportJSON() {
+    if (!state.currentResult || !state.currentDomain) return '';
+    const { currentResult, currentDomain } = state;
+    const payload = {
+        schemaVersion: '1.0',
+        tool: 'Email Security Checker',
+        domain: currentDomain,
+        scannedAt: currentResult.scannedAt || new Date().toISOString(),
+        pendingBackground: Boolean(state.pendingBackground),
+        scoreCard: currentResult.scoreCard || null,
+        remediations: buildRemediation(currentResult, String(currentDomain).toLowerCase()),
+        result: currentResult
+    };
+    return `${JSON.stringify(payload, null, 2)}\n`;
+}
+
+export function exportToJSON() {
+    if (!state.currentDomain || !state.currentResult) return;
+    const jsonContent = generateReportJSON();
+    const lang = getLanguage();
+    const t = translations[lang];
+    const blob = new Blob([jsonContent], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${t.report_download_prefix}${state.currentDomain}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
 }
 
 export function exportToMarkdown() {

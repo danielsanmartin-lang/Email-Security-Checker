@@ -4,14 +4,15 @@
 // el mapa de remitentes de una organización y no debe salir de la máquina.
 import { html, raw } from '../utils.js';
 import { translations } from '../i18n.js';
-import { getLanguage } from '../lang.js';
+import { getLanguage, getLocale } from '../lang.js';
 import { readReportFile, supportsDecompression } from '../dmarcReport.js';
 
 const pct = (n) => `${Math.round(n * 100)}%`;
 const tone = (rate) => (rate >= 0.98 ? 'good' : rate >= 0.8 ? 'mid' : 'bad');
 
 function renderReport(report, t) {
-    const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString(getLanguage() === 'es' ? 'es-ES' : 'en-US') : '—');
+    const locale = getLocale();
+    const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString(locale) : '—');
     const range = `${fmtDate(report.dateRange.begin)} – ${fmtDate(report.dateRange.end)}`;
 
     const stat = (label, value, cls = '') => html`<div class="rua-stat">
@@ -21,7 +22,7 @@ function renderReport(report, t) {
 
     const rows = report.sources.map(src => html`<tr>
         <td class="rua-ip">${src.ip}</td>
-        <td class="rua-num">${src.messages.toLocaleString()}</td>
+        <td class="rua-num">${src.messages.toLocaleString(locale)}</td>
         <td>
             <span class="rua-bar"><span class="rua-bar__fill rua-bar__fill--${raw(tone(src.passRate))}" style="width:${pct(src.passRate)}"></span></span>
             <span class="rua-num">${pct(src.passRate)}</span>
@@ -39,12 +40,12 @@ function renderReport(report, t) {
             <span><strong>${t.rua_policy}:</strong> p=${report.policy.p || '—'}${report.policy.pct ? ` pct=${report.policy.pct}` : ''}</span>
         </div>
         <div class="rua-stats">
-            ${stat(t.rua_messages, report.totals.messages.toLocaleString())}
+            ${stat(t.rua_messages, report.totals.messages.toLocaleString(locale))}
             ${stat(t.rua_dmarc_pass, pct(report.totals.passRate), `rua-stat__value--${tone(report.totals.passRate)}`)}
             ${stat(t.rua_spf_pass, pct(report.totals.messages ? report.totals.spfPass / report.totals.messages : 0))}
             ${stat(t.rua_dkim_pass, pct(report.totals.messages ? report.totals.dkimPass / report.totals.messages : 0))}
-            ${stat(t.rua_quarantined, report.totals.quarantined.toLocaleString())}
-            ${stat(t.rua_rejected, report.totals.rejected.toLocaleString())}
+            ${stat(t.rua_quarantined, report.totals.quarantined.toLocaleString(locale))}
+            ${stat(t.rua_rejected, report.totals.rejected.toLocaleString(locale))}
         </div>
         <p class="rua-hint">${t.rua_sources_hint}</p>
         <div class="rua-table-wrap">

@@ -13,45 +13,56 @@ import { parseDMARC, parseSPF } from './parsers.js';
 import { evaluateDmarc } from './dmarc.js';
 import { identifySPFService } from './analyzer.js';
 
+// Proveedores SaaS clásicos de Subdomain Takeover. `wildcard: true` indica plataformas cuyo
+// DNS responde siempre con sus IPs de borde (Status 0) aunque el recurso esté huérfano: en
+// ellas el DNS por sí solo no distingue delegación activa de takeover (hace falta verificar
+// la respuesta HTTP), a diferencia de un CNAME cuyo destino devuelve NXDOMAIN confirmado.
 export const TAKEOVER_PATTERNS = [
-    { pattern: /\.github\.io$/i, provider: 'GitHub Pages' },
-    { pattern: /\.(?:herokuapp\.com|herokudns\.com)$/i, provider: 'Heroku' },
-    { pattern: /\.s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com$/i, provider: 'Amazon S3' },
-    { pattern: /\.(?:azurewebsites\.net|cloudapp\.azure\.com|trafficmanager\.net)$/i, provider: 'Microsoft Azure' },
-    { pattern: /\.myshopify\.com$/i, provider: 'Shopify' },
-    { pattern: /\.zendesk\.com$/i, provider: 'Zendesk' },
-    { pattern: /\.fastly\.net$/i, provider: 'Fastly' },
-    { pattern: /\.ghost\.io$/i, provider: 'Ghost' },
-    { pattern: /\.pantheonsite\.io$/i, provider: 'Pantheon' },
-    { pattern: /\.surge\.sh$/i, provider: 'Surge.sh' },
-    { pattern: /\.bitbucket\.io$/i, provider: 'Bitbucket' },
-    { pattern: /\.unbouncepages\.com$/i, provider: 'Unbounce' },
-    { pattern: /\.wordpress\.com$/i, provider: 'WordPress' },
-    { pattern: /\.wixdns\.net$/i, provider: 'Wix' },
-    { pattern: /\.squarespace\.com$/i, provider: 'Squarespace' },
-    { pattern: /\.netlify\.(?:app|com)$/i, provider: 'Netlify' },
-    { pattern: /\.pages\.dev$/i, provider: 'Cloudflare Pages' },
-    { pattern: /\.(?:vercel\.app|now\.sh)$/i, provider: 'Vercel' },
-    { pattern: /\.createsend\.com$/i, provider: 'Campaign Monitor' },
-    { pattern: /\.mailgun\.org$/i, provider: 'Mailgun' },
-    { pattern: /\.sendgrid\.net$/i, provider: 'SendGrid' },
-    { pattern: /\.hubspot\.net$/i, provider: 'HubSpot' }
+    { pattern: /\.github\.io$/i, provider: 'GitHub Pages', wildcard: true },
+    { pattern: /\.(?:herokuapp\.com|herokudns\.com)$/i, provider: 'Heroku', wildcard: true },
+    { pattern: /\.s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com$/i, provider: 'Amazon S3', wildcard: true },
+    { pattern: /\.(?:azurewebsites\.net|cloudapp\.azure\.com|trafficmanager\.net)$/i, provider: 'Microsoft Azure', wildcard: false },
+    { pattern: /^(?!shops\.)[a-z0-9-]+\.myshopify\.com$/i, provider: 'Shopify', wildcard: false },
+    { pattern: /\.zendesk\.com$/i, provider: 'Zendesk', wildcard: true },
+    { pattern: /\.fastly\.net$/i, provider: 'Fastly', wildcard: false },
+    { pattern: /\.ghost\.io$/i, provider: 'Ghost', wildcard: true },
+    { pattern: /\.pantheonsite\.io$/i, provider: 'Pantheon', wildcard: true },
+    { pattern: /\.surge\.sh$/i, provider: 'Surge.sh', wildcard: true },
+    { pattern: /\.bitbucket\.io$/i, provider: 'Bitbucket', wildcard: true },
+    { pattern: /\.unbouncepages\.com$/i, provider: 'Unbounce', wildcard: true },
+    { pattern: /\.wordpress\.com$/i, provider: 'WordPress', wildcard: false },
+    { pattern: /\.wixdns\.net$/i, provider: 'Wix', wildcard: false },
+    { pattern: /\.squarespace\.com$/i, provider: 'Squarespace', wildcard: false },
+    { pattern: /\.netlify\.(?:app|com)$/i, provider: 'Netlify', wildcard: false },
+    { pattern: /\.pages\.dev$/i, provider: 'Cloudflare Pages', wildcard: false },
+    { pattern: /\.(?:vercel\.app|now\.sh)$/i, provider: 'Vercel', wildcard: false },
+    { pattern: /\.createsend\.com$/i, provider: 'Campaign Monitor', wildcard: false },
+    { pattern: /\.mailgun\.org$/i, provider: 'Mailgun', wildcard: false },
+    { pattern: /\.sendgrid\.net$/i, provider: 'SendGrid', wildcard: false },
+    { pattern: /\.hubspot\.net$/i, provider: 'HubSpot', wildcard: false }
 ];
 
 /**
- * Evalúa si un CNAME de subdominio es colgante (NXDOMAIN en destino) o apunta a un proveedor SaaS típico de Subdomain Takeover.
+ * Evalúa si un CNAME de subdominio es un huérfano confirmado (NXDOMAIN en destino) o una
+ * delegación hacia un proveedor SaaS con wildcard DNS donde el DNS no basta para descartar
+ * un takeover.
  * @param {string|null} cname
  * @param {boolean} [cnameNxdomain]
- * @returns {{ cname: string|null, danglingCname: boolean, takeoverProvider: string|null }}
+ * @returns {{ cname: string|null, danglingCname: boolean, takeoverProvider: string|null, takeoverState: 'dangling'|'wildcard_saas'|null }}
  */
 export function detectTakeover(cname, cnameNxdomain = false) {
-    if (!cname) return { cname: null, danglingCname: false, takeoverProvider: null };
+    if (!cname) return { cname: null, danglingCname: false, takeoverProvider: null, takeoverState: null };
     const clean = String(cname).trim().toLowerCase().replace(/\.$/, '');
     const hit = TAKEOVER_PATTERNS.find(entry => entry.pattern.test(clean));
+    const dangling = Boolean(cnameNxdomain);
+    const takeoverState = dangling
+        ? 'dangling'
+        : (hit && hit.wildcard ? 'wildcard_saas' : null);
     return {
         cname: clean,
-        danglingCname: Boolean(cnameNxdomain),
-        takeoverProvider: hit ? hit.provider : null
+        danglingCname: dangling,
+        takeoverProvider: hit ? hit.provider : null,
+        takeoverState
     };
 }
 
@@ -139,6 +150,7 @@ export function classifyMailSubdomain(name, { spf = null, mx = [], dmarc = null,
         cname: takeover.cname,
         danglingCname: takeover.danglingCname,
         takeoverProvider: takeover.takeoverProvider,
+        takeoverState: takeover.takeoverState,
         spfServices: spfSummary.services,
         spfQualifier: spfSummary.qualifier
     };

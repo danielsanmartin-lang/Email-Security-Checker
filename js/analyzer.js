@@ -483,9 +483,11 @@ export function classifyInboundFilter({ mxRecords = [], segList = [], icesList =
     const base = { ...empty, segVendors, icesVendors, provider, outOfPathVendors, unknownMx, ownMx };
 
     if (segVendors.length || icesVendors.length) {
-        // Un MX que entrega directo al proveedor, al lado del gateway, es una puerta
-        // trasera: basta con mandar el correo a ese MX para saltarse el filtro.
-        const bypassMx = segVendors.length ? providerIds.map(id => id.host) : [];
+        // Un MX que entrega directo al proveedor —o a un servidor propio o no reconocido— al
+        // lado de un gateway SEG es una puerta trasera: basta con conectar por SMTP a ese MX
+        // secundario para saltarse el filtro perimetral.
+        const nonGatewayIds = ids.filter(id => id.type !== 'seg' && id.type !== 'ices');
+        const bypassMx = segVendors.length ? nonGatewayIds.map(id => id.host) : [];
         const tokenOnly = (s) => (s.evidence || []).length > 0 && s.evidence.every(e => e.signal === 'txt');
         const icesTokenOnly = !segVendors.length && !icesInMx.length && icesDetected.every(tokenOnly);
         return { ...base, state: 'reinforced', vendors: uniq([...segVendors, ...icesVendors]), bypassMx, icesTokenOnly };
@@ -1003,10 +1005,14 @@ const SCORE_CHECKS = Object.entries({
             }
         }
 
-        // Un registro de más de 255 caracteres no cabe en una sola cadena TXT: debe
-        // publicarse partido en varias (el DNS las concatena) o algunos resolvers lo truncan.
-        if (result.spfRaw.length > 255) {
-            findings.push({ status: 'info', key: 'finding_spf_too_long', replacements: { '{len}': String(result.spfRaw.length) } });
+        // RFC 1035 §3.3.14 limita cada cadena TXT individual (`<character-string>`) a 255
+        // octetos, no el registro concatenado. Si viene partido en tramos de ≤255 bytes
+        // (`spfData.maxChunkBytes`), es válido; solo se avisa cuando un tramo supera 255.
+        const maxChunkBytes = result.spfData && typeof result.spfData.maxChunkBytes === 'number'
+            ? result.spfData.maxChunkBytes
+            : new TextEncoder().encode(result.spfRaw).length;
+        if (maxChunkBytes > 255) {
+            findings.push({ status: 'info', key: 'finding_spf_too_long', replacements: { '{len}': String(maxChunkBytes) } });
         }
 
         // Problemas que solo se ven resolviendo el árbol: PermError por include sin
@@ -1390,10 +1396,14 @@ const SCORE_CHECKS = Object.entries({
 
         if (f.state === 'reinforced') {
             if (f.bypassMx.length) {
-                findings.push({
+                findings.push(f.provider ? {
                     status: 'warning',
                     key: 'finding_filter_bypass',
-                    replacements: { '{hosts}': list(f.bypassMx), '{provider}': f.provider || '', '{vendors}': list(f.segVendors) }
+                    replacements: { '{hosts}': list(f.bypassMx), '{provider}': f.provider, '{vendors}': list(f.segVendors) }
+                } : {
+                    status: 'warning',
+                    key: 'finding_filter_bypass_host',
+                    replacements: { '{hosts}': list(f.bypassMx), '{vendors}': list(f.segVendors) }
                 });
                 return { points: SCORE_WEIGHTS.filterBypass, findings };
             }
@@ -1446,6 +1456,11 @@ const SCORE_CHECKS = Object.entries({
     mtaSts(result) {
         if (!result.mtaSts) {
             return { points: 0, findings: [{ status: 'info', key: 'finding_mta_sts_err' }] };
+        }
+        // RFC 8461 §3.1: si hay más de un registro TXT v=STSv1 en _mta-sts, los MTA deben
+        // asumir que el dominio no implementa MTA-STS.
+        if (result.mtaSts.multiple) {
+            return { points: 0, findings: [{ status: 'error', key: 'finding_mta_sts_multiple' }] };
         }
         const policyFetch = result.mtaSts.policy || {};
 
@@ -1552,6 +1567,10 @@ const SCORE_CHECKS = Object.entries({
     tlsRpt(result) {
         if (!result.tlsRpt) {
             return { points: 0, findings: [{ status: 'info', key: 'finding_tls_rpt_err' }] };
+        }
+        // RFC 8460 §3.1: varios TXT v=TLSRPTv1 en _smtp._tls invalidan la publicación.
+        if (result.tlsRpt.multiple) {
+            return { points: 0, findings: [{ status: 'error', key: 'finding_tls_rpt_multiple' }] };
         }
         const findings = [{ status: 'success', key: 'finding_tls_rpt_ok' }];
         let points = SCORE_WEIGHTS.tlsRpt;

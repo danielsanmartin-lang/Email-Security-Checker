@@ -6,7 +6,26 @@ import { identifySPFService, collectSpfTreeIssues } from '../analyzer.js';
 import { KB } from '../knowledge.js';
 import { translations } from '../i18n.js';
 import { getLanguage } from '../lang.js';
-import { getCategoryLabel, spfQualifierResult } from '../viewmodel.js';
+import { getCategoryLabel, spfQualifierResult, formatTtl } from '../viewmodel.js';
+
+function syncHeaderTtlBadge(panelId, ttl) {
+    const panel = document.getElementById(panelId);
+    const header = panel && panel.querySelector('.panel__header');
+    if (!header) return;
+    let chip = header.querySelector('.panel-ttl-badge');
+    const text = formatTtl(ttl);
+    if (!text) {
+        if (chip) chip.remove();
+        return;
+    }
+    if (!chip) {
+        chip = document.createElement('span');
+        chip.className = 'ttl-badge panel-ttl-badge';
+        header.appendChild(chip);
+    }
+    chip.title = `TTL: ${ttl} s`;
+    chip.textContent = `TTL ${text}`;
+}
 
 function syncHeaderCopyBtn(panelId, value, t) {
     const panel = document.getElementById(panelId);
@@ -82,9 +101,11 @@ export function renderSpfPanel(result) {
             spfRawEl.textContent = result.spfRaw;
         }
         spfRawEl.classList.remove('hidden');
+        syncHeaderTtlBadge('panel-spf', result.spfData.ttl);
         syncHeaderCopyBtn('panel-spf', result.spfRaw, t);
     } else {
         spfRawEl.textContent = t.no_spf_record;
+        syncHeaderTtlBadge('panel-spf', null);
         syncHeaderCopyBtn('panel-spf', null, t);
     }
 

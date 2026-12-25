@@ -19,7 +19,8 @@
 import { extractRootDomain, isSameOrSubdomain } from './utils.js';
 import { identifyMX, identifySPFService } from './analyzer.js';
 import { KB } from './knowledge.js';
-import { parseSPF } from './parsers.js';
+import { parseSPF, parseDMARC } from './parsers.js';
+import { evaluateDmarc } from './dmarc.js';
 import { RECENT_CERT_DAYS } from './ct.js';
 
 // TLD a los que se prueba a cambiar el dominio. Genéricos y de uso común en fraude, más
@@ -156,7 +157,7 @@ const norm = (h) => String(h || '').toLowerCase().replace(/\.$/, '');
 export function ownershipLinks(txtRecords = [], dmarcRecords = []) {
     const links = [];
     for (const txt of txtRecords) {
-        if (!/^v=spf1\b/i.test(txt.trim())) continue;
+        if (!/^v=spf1(?:\s|$)/i.test(txt.trim())) continue;
         for (const m of txt.matchAll(/(?:^|\s)redirect=([^\s]+)/gi)) links.push(norm(m[1]));
     }
     for (const txt of dmarcRecords) {
@@ -405,8 +406,7 @@ export function classifyLookalike(lookalike = {}, baseline = {}) {
 //             es de hace menos de RECENT_CERT_DAYS días
 //   low     — no recibe correo, o solo lo reenvía o lo aparca: se queda con lo que llegue
 //             mal dirigido, pero no puede escribir en nombre de nadie
-//   own     — vinculado al dominio auditado (registro defensivo, ver classifyLookalike) o
-//             marcado como propio por el usuario (ownLookalikes.js)
+//   own     — vinculado al dominio auditado (registro defensivo, ver classifyLookalike)
 //
 // Un dominio con más de ESTABLISHED_DOMAIN_DAYS días baja un nivel: los de fraude duran
 // semanas, y uno de hace años suele ser de otra organización con un nombre cercano.
@@ -473,12 +473,22 @@ export function lookalikeSpfSenders(spf, mxKind) {
  *          `reasons` en orden de peso, neutros de idioma (los traduce el viewmodel)
  */
 export function assessLookalikeRisk(f) {
-    if (f.markedOwn) return { level: 'own', reasons: [{ key: 'own_marked' }] };
     if (f.kind === 'own') {
         const key = f.ownReason === 'dmarc_shared' ? 'own_dmarc'
             : f.ownReason === 'txt_token' ? 'own_txt'
                 : 'own';
-        return { level: 'own', reasons: [{ key }] };
+        const reasons = [{ key }];
+        if (f.dmarc !== undefined) {
+            const ev = f.dmarc ? evaluateDmarc(parseDMARC(f.dmarc)) : null;
+            const enforced = !!ev && ev.processing === 'full' && ev.effective.floor !== 'none';
+            const spfLocked = typeof f.spf === 'string' && /^v=spf1\s+-all\s*$/i.test(f.spf.trim());
+            if (enforced && ev.effective.floor === 'reject' && ev.enforcement && spfLocked) {
+                reasons.push({ key: 'own_locked' });
+            } else if (!enforced) {
+                reasons.push({ key: 'own_spoofable' });
+            }
+        }
+        return { level: 'own', reasons };
     }
     if (f.kind !== 'mx') return { level: 'low', reasons: [{ key: 'no_mx' }] };
 
