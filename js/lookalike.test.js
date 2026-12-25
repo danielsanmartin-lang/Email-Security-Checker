@@ -157,11 +157,6 @@ describe('assessLookalikeRisk (veredicto por reglas fijas)', () => {
         expect(assessLookalikeRisk(mx({ spf, technique: 'homoglyph', age: old(400) })).level).toBe('high');
     });
 
-    it('marcado como propio por el usuario: propio, aunque las señales digan otra cosa', () => {
-        expect(assessLookalikeRisk(mx({ mx: ['smtp.google.com'], age: { status: 'new', days: 3 }, markedOwn: true })))
-            .toEqual({ level: 'own', reasons: [{ key: 'own_marked' }] });
-    });
-
     it('amce.app: buzones en Google, registrado hace meses → medio', () => {
         const r = assessLookalikeRisk(mx({
             domain: 'amce.app', technique: 'transposition', mx: ['smtp.google.com'], spf: 'v=spf1 include:_spf.google.com ~all',
@@ -344,5 +339,25 @@ describe('vínculo de propiedad por DMARC compartido y tokens TXT', () => {
             'MS=ms123',
             'MS=ms89636887'
         ])).toEqual(['ms=ms89636887']);
+    });
+
+    it('audita si un parecido propio (detectado por DNS) está bloqueado defensivamente o abierto a suplantación', () => {
+        const locked = assessLookalikeRisk({
+            kind: 'own',
+            ownReason: 'ns',
+            mx: ['mx.acme.es'],
+            spf: 'v=spf1 -all',
+            dmarc: 'v=DMARC1; p=reject; rua=mailto:d@acme.es'
+        });
+        expect(locked).toEqual({ level: 'own', reasons: [{ key: 'own' }, { key: 'own_locked' }] });
+
+        const exposed = assessLookalikeRisk({
+            kind: 'own',
+            ownReason: 'ns',
+            mx: ['mx.acme.es'],
+            spf: 'v=spf1 include:_spf.google.com ~all',
+            dmarc: null
+        });
+        expect(exposed).toEqual({ level: 'own', reasons: [{ key: 'own' }, { key: 'own_spoofable' }] });
     });
 });

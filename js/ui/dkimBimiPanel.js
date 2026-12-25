@@ -4,7 +4,7 @@ import { html, raw } from '../utils.js';
 import { translations } from '../i18n.js';
 import { getLanguage } from '../lang.js';
 import { getSettings } from '../settings.js';
-import { dkimDetailsView } from '../viewmodel.js';
+import { dkimDetailsView, formatTtl } from '../viewmodel.js';
 
 /**
  * Carga el logotipo BIMI. Se hace dejando que el navegador lo cargue: un fetch() previo lo
@@ -57,11 +57,13 @@ export function renderDkimBimiPanel(result) {
         ? html`${dkimRecords.map((dkim, idx) => {
             const details = dkimDetailsView(dkim, t);
             const keyMeta = details.bitsLabel ? `${details.algorithmLabel} (${details.bitsLabel})` : details.algorithmLabel;
+            const dkimTtl = formatTtl(dkim.ttl);
             return html`
             <div class="info-block dkim-record">
                 <div class="dkim-record__head">
                     <div class="info-block__label">Selector: ${dkim.selector}</div>
                     <div class="dkim-record__badges">
+                        ${dkimTtl ? html`<span class="ttl-badge" title="TTL: ${String(dkim.ttl)} s">TTL ${dkimTtl}</span>` : raw('')}
                         <span class="tag tag--unknown">${keyMeta}</span>
                         <span class="tag tag--${raw(details.statusTone)}">${details.statusLabel}</span>
                         <button type="button" class="copy-inline-btn" data-copy-dkim="${idx}" title="${t.copy_record_title}">${t.copy_btn}</button>
@@ -113,9 +115,10 @@ export function renderDkimBimiPanel(result) {
         const inheritedHtml = bimi.inheritedFrom
             ? html`<div class="info-block__detail bimi-inherited">${t.bimi_inherited_label.split('{org}').join(bimi.inheritedFrom)}</div>`
             : raw('');
+        const bimiTtl = formatTtl(bimi.ttl);
         bimiBody.innerHTML = html`
             <div class="info-block">
-                <div class="info-block__label">${t.bimi_record_found}</div>
+                <div class="info-block__label">${t.bimi_record_found}${bimiTtl ? html` <span class="ttl-badge" title="TTL: ${String(bimi.ttl)} s">TTL ${bimiTtl}</span>` : raw('')}</div>
                 <div class="info-block__value info-block__value--mono">${bimi.record}</div>
                 ${inheritedHtml}
                 ${vmcHtml}

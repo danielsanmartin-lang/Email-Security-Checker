@@ -11,7 +11,8 @@ import { renderLookalikes } from './ui/lookalikePanel.js';
 import { renderAttacksPanel } from './ui/attacksPanel.js';
 import { renderMailSubdomains } from './ui/mailSubdomainsPanel.js';
 import { renderScoreMethod } from './ui/scoreMethod.js';
-export { renderReputation, renderAdvancedDNS, renderAwarenessVendors, analyzeHeaders, renderLookalikes, renderMailSubdomains, renderScoreMethod, renderProviderPanel, renderAttacksPanel };
+import { renderRemediationPanel } from './ui/remediationPanel.js';
+export { renderReputation, renderAdvancedDNS, renderAwarenessVendors, analyzeHeaders, renderLookalikes, renderMailSubdomains, renderScoreMethod, renderProviderPanel, renderAttacksPanel, renderRemediationPanel };
 import { renderScorePanel, renderScoreBreakdown } from './ui/scorePanel.js';
 import { renderSummaryPanel } from './ui/summaryPanel.js';
 import { renderMxPanel, renderProviderPanel, renderSecurityLayersPanel } from './ui/mxPanel.js';
@@ -25,8 +26,10 @@ import { renderDkimBimiPanel } from './ui/dkimBimiPanel.js';
  *   include SPF no son intercambiables: el MX prueba flujo de correo entrante y el
  *   include solo autorización de envío, y cada uno se consulta por su lado.
  */
-export function openKbModal(domain, list = 'spf') {
+export function openKbModal(domain, list = 'spf', triggerEl = null) {
     const modal = document.getElementById('add-kb-modal');
+    if (!modal) return;
+    modal._returnFocus = triggerEl || document.activeElement;
     const target = list === 'mx' ? 'mx' : 'spf';
     const select = document.getElementById('kb-category');
     document.getElementById('kb-domain').value = domain;
@@ -46,7 +49,12 @@ export function openKbModal(domain, list = 'spf') {
 }
 
 export function closeKbModal() {
-    document.getElementById('add-kb-modal').classList.add('hidden');
+    const modal = document.getElementById('add-kb-modal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    const prev = modal._returnFocus;
+    modal._returnFocus = null;
+    prev?.focus?.();
 }
 
 // Listener delegado para los botones "Añadir a BD" de la tabla SPF. El dominio
@@ -54,7 +62,7 @@ export function closeKbModal() {
 // inline: los valores vienen del registro SPF remoto y podrían inyectar JS.
 document.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-kb-domain]');
-    if (btn) openKbModal(btn.dataset.kbDomain, btn.dataset.kbList || 'spf');
+    if (btn) openKbModal(btn.dataset.kbDomain, btn.dataset.kbList || 'spf', btn);
 });
 
 // ===== Tooltips accesibles =====
@@ -289,4 +297,5 @@ export function renderResults(domain, result) {
     renderMailSubdomains(result.mailSubdomains);
     renderScoreMethod(result);
     renderAttacksPanel(result, domain);
+    renderRemediationPanel(result, domain);
 }

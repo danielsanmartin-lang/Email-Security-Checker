@@ -1,4 +1,4 @@
-import { parseMTASTSPolicy, validateMTASTSPolicy, extractTxtValue, parseDMARC } from './parsers.js';
+import { parseMTASTSPolicy, validateMTASTSPolicy, extractTxtValue, extractTxtChunks, parseDMARC } from './parsers.js';
 import { getSettings, resolverChain, APP_SERVICE_URL } from './settings.js';
 import { decodeDnsMessage } from './dnsWire.js';
 import { isValidDomain, extractRootDomain, isSameOrSubdomain, abortError, isAbortError, swallow, timeoutSignal } from './utils.js';
@@ -381,6 +381,17 @@ export async function getMX(domain, opts = {}) {
 
 // Respuesta DoH de un MX → hosts ordenados por prioridad (con .nullMx si es Null MX).
 // Compartido por getMX y checkLookalikes.
+function _minTtl(answers, type) {
+    let min = null;
+    for (const a of answers || []) {
+        if (type !== undefined && a.type !== undefined && a.type !== type) continue;
+        if (typeof a.TTL === 'number' && Number.isFinite(a.TTL) && a.TTL >= 0) {
+            min = min === null ? a.TTL : Math.min(min, a.TTL);
+        }
+    }
+    return min;
+}
+
 function _parseMxAnswer(data) {
     const empty = [];
     if (!data.Answer) return empty;
@@ -389,7 +400,11 @@ function _parseMxAnswer(data) {
         .map(a => {
             const parts = a.data.trim().split(/\s+/);
             if (parts.length < 2) return null;
-            return { priority: parseInt(parts[0], 10), host: parts[1].replace(/\.$/, '') };
+            return {
+                priority: parseInt(parts[0], 10),
+                host: parts[1].replace(/\.$/, ''),
+                ...(typeof a.TTL === 'number' ? { ttl: a.TTL } : {})
+            };
         })
         .filter(Boolean);
 
@@ -402,26 +417,47 @@ function _parseMxAnswer(data) {
     if (nullMx) {
         hosts.nullMx = true;
     }
+    const ttl = _minTtl(data.Answer, 15);
+    if (ttl !== null) Object.defineProperty(hosts, 'ttl', { value: ttl });
     return hosts;
+}
+
+// RFC 7208 §4.5: la versión SPF es insensible a mayúsculas (`v=spf1` o `V=SPF1`) y debe
+// terminar en espacio o fin de cadena (`v=spf10` no es un registro SPF).
+const SPF_RECORD_RE = /^v=spf1(?:\s|$)/i;
+const _utf8Encoder = new TextEncoder();
+
+export function isSpfRecord(txt) {
+    return SPF_RECORD_RE.test(String(txt || '').trim());
 }
 
 export async function getSPF(domain, opts = {}) {
     const data = await queryDNS(domain, 'TXT', opts);
     if (!data.Answer) return { record: null, records: [], multiple: false };
     const records = [];
+    const spfAnswers = [];
+    let maxChunkBytes = null;
     for (const a of data.Answer) {
-        if (a.data) {
-            const txt = extractTxtValue(a.data);
-            if (txt.startsWith('v=spf1')) {
+        if ((a.type === undefined || a.type === 16) && a.data) {
+            const chunks = extractTxtChunks(a.data);
+            const txt = chunks.join('');
+            if (isSpfRecord(txt)) {
+                spfAnswers.push(a);
+                if (records.length === 0) {
+                    maxChunkBytes = chunks.reduce((max, c) => Math.max(max, _utf8Encoder.encode(c).length), 0);
+                }
                 records.push(txt);
             }
         }
     }
     const uniqueRecords = [...new Set(records)];
+    const ttl = _minTtl(spfAnswers);
     return {
         record: uniqueRecords[0] || null,
         records: uniqueRecords,
-        multiple: uniqueRecords.length > 1
+        multiple: uniqueRecords.length > 1,
+        ...(maxChunkBytes !== null ? { maxChunkBytes } : {}),
+        ...(ttl !== null ? { ttl } : {})
     };
 }
 
@@ -439,19 +475,23 @@ export async function getDMARC(domain, opts = {}) {
     const data = await queryDNS(`_dmarc.${domain}`, 'TXT', opts);
     if (!data.Answer) return { record: null, records: [], multiple: false };
     const records = [];
+    const dmarcAnswers = [];
     for (const a of data.Answer) {
-        if (a.data) {
+        if ((a.type === undefined || a.type === 16) && a.data) {
             const txt = extractTxtValue(a.data);
             if (isDmarcRecord(txt)) {
+                dmarcAnswers.push(a);
                 records.push(txt);
             }
         }
     }
     const uniqueRecords = [...new Set(records)];
+    const ttl = _minTtl(dmarcAnswers);
     return {
         record: uniqueRecords[0] || null,
         records: uniqueRecords,
-        multiple: uniqueRecords.length > 1
+        multiple: uniqueRecords.length > 1,
+        ...(ttl !== null ? { ttl } : {})
     };
 }
 
@@ -483,7 +523,7 @@ export async function discoverDmarcPolicy(domain, opts = {}) {
     const own = await getDMARC(start, opts);
     const found = [];
     const walked = [{ name: start, status: own.multiple ? 'multiple' : (own.record ? 'record' : 'none') }];
-    if (own.record && !own.multiple) found.push({ name: start, record: own.record, psd: psdOf(own.record) });
+    if (own.record && !own.multiple) found.push({ name: start, record: own.record, psd: psdOf(own.record), ttl: own.ttl });
 
     let incomplete = false;
     const stopsHere = (entry) => !!entry && (entry.psd === 'y' || entry.psd === 'n');
@@ -502,7 +542,7 @@ export async function discoverDmarcPolicy(domain, opts = {}) {
             const r = a.value;
             walked.push({ name: targets[i], status: r.multiple ? 'multiple' : (r.record ? 'record' : 'none') });
             if (r.record && !r.multiple) {
-                const entry = { name: targets[i], record: r.record, psd: psdOf(r.record) };
+                const entry = { name: targets[i], record: r.record, psd: psdOf(r.record), ttl: r.ttl };
                 found.push(entry);
                 if (stopsHere(entry)) break;
             }
@@ -526,6 +566,9 @@ export async function discoverDmarcPolicy(domain, opts = {}) {
     }
 
     const inherited = source === 'org' || source === 'psd';
+    const appliedTtl = applied && typeof applied.ttl === 'number'
+        ? applied.ttl
+        : (typeof own.ttl === 'number' ? own.ttl : undefined);
     return {
         record: applied ? applied.record : null,
         // Para pintar: los registros en conflicto del propio dominio, o el aplicado.
@@ -537,7 +580,8 @@ export async function discoverDmarcPolicy(domain, opts = {}) {
         inherited,
         inheritedFrom: inherited ? applied.name : null,
         walked,
-        incomplete
+        incomplete,
+        ...(appliedTtl !== undefined ? { ttl: appliedTtl } : {})
     };
 }
 
@@ -620,7 +664,8 @@ export async function getDKIM(domain, customSelector = null, spfRaw = null, ices
                     if (a.type !== undefined && a.type !== 16) continue;
                     const txt = extractTxtValue(a.data);
                     if (isDkimKeyRecord(txt)) {
-                        results.push(cname ? { selector, record: txt, cname } : { selector, record: txt });
+                        const ttlObj = typeof a.TTL === 'number' ? { ttl: a.TTL } : {};
+                        results.push(cname ? { selector, record: txt, cname, ...ttlObj } : { selector, record: txt, ...ttlObj });
                     }
                 }
             }
@@ -664,7 +709,8 @@ export async function getBIMI(domain, opts = {}) {
                         vmc,
                         declined: tags.l === '',
                         logoInsecure: !!logo && !isHttps(logo),
-                        vmcInsecure: !!vmc && !isHttps(vmc)
+                        vmcInsecure: !!vmc && !isHttps(vmc),
+                        ...(typeof a.TTL === 'number' ? { ttl: a.TTL } : {})
                     };
                 }
             }
@@ -1154,22 +1200,37 @@ async function resolveMtaStsPolicy(domain, opts = {}) {
     return fetchMTASTSPolicyFile(domain, { direct: !!s.contactAuditedHosts, signal: opts.signal });
 }
 
+const MTA_STS_TXT_RE = /^v\s*=\s*STSv1(?:\s*;|$)/i;
+const TLSRPT_TXT_RE = /^v\s*=\s*TLSRPTv1(?:\s*;|$)/i;
+
 export async function getMTASTS(domain, opts = {}) {
     try {
         const data = await queryDNS(`_mta-sts.${domain}`, 'TXT', opts);
         if (!data.Answer) return null;
+        const records = [];
+        const matchedAnswers = [];
         for (const a of data.Answer) {
+            if (a.type !== undefined && a.type !== 16) continue;
             const txt = extractTxtValue(a.data);
-            if (txt.startsWith('v=STSv1')) {
-                const idMatch = txt.match(/id=([^;]+)/);
-                const result = {
-                    record: txt,
-                    id: idMatch ? idMatch[1].trim() : null
-                };
-                result.policy = await resolveMtaStsPolicy(domain, opts);
-                return result;
+            if (MTA_STS_TXT_RE.test(txt)) {
+                matchedAnswers.push(a);
+                records.push(txt);
             }
         }
+        const uniqueRecords = [...new Set(records)];
+        if (!uniqueRecords.length) return null;
+        const primary = uniqueRecords[0];
+        const idMatch = primary.match(/id\s*=\s*([^;]+)/i);
+        const ttl = _minTtl(matchedAnswers);
+        const result = {
+            record: primary,
+            records: uniqueRecords,
+            multiple: uniqueRecords.length > 1,
+            id: idMatch ? idMatch[1].trim() : null,
+            ...(ttl !== null ? { ttl } : {})
+        };
+        result.policy = await resolveMtaStsPolicy(domain, opts);
+        return result;
     } catch (e) {
         _warn('Failed to get MTA-STS for %s', domain, e);
     }
@@ -1180,14 +1241,29 @@ export async function getTLSRPT(domain, opts = {}) {
     try {
         const data = await queryDNS(`_smtp._tls.${domain}`, 'TXT', opts);
         if (!data.Answer) return null;
+        const records = [];
+        const matchedAnswers = [];
         for (const a of data.Answer) {
+            if (a.type !== undefined && a.type !== 16) continue;
             const txt = extractTxtValue(a.data);
-            if (txt.startsWith('v=TLSRPTv1')) {
-                const ruaMatch = txt.match(/rua=([^;]+)/);
-                const rua = ruaMatch ? ruaMatch[1].trim().split(',').map(s => s.trim()) : [];
-                return { record: txt, rua };
+            if (TLSRPT_TXT_RE.test(txt)) {
+                matchedAnswers.push(a);
+                records.push(txt);
             }
         }
+        const uniqueRecords = [...new Set(records)];
+        if (!uniqueRecords.length) return null;
+        const primary = uniqueRecords[0];
+        const ruaMatch = primary.match(/rua\s*=\s*([^;]+)/i);
+        const rua = ruaMatch ? ruaMatch[1].trim().split(',').map(s => s.trim()).filter(Boolean) : [];
+        const ttl = _minTtl(matchedAnswers);
+        return {
+            record: primary,
+            records: uniqueRecords,
+            multiple: uniqueRecords.length > 1,
+            rua,
+            ...(ttl !== null ? { ttl } : {})
+        };
     } catch (e) {
         _warn('Failed to get TLS-RPT for %s', domain, e);
     }
@@ -1374,17 +1450,29 @@ export async function getAutodiscover(domain, opts = {}) {
     const host = `autodiscover.${domain}`;
     let cname = null;
     const ips = [];
-    try {
-        // Una sola consulta A basta: la cadena Answer trae el CNAME (type 5) y la
-        // dirección final (type 1). Pedir CNAME por separado sería una consulta de más.
-        const data = await queryDNS(host, 'A', opts);
-        for (const a of (data && data.Answer) || []) {
-            if (a.type === 5 && a.data && !cname) cname = String(a.data).replace(/\.$/, '').toLowerCase();
-            if (a.type === 1 && a.data) ips.push(a.data);
-        }
-    } catch (e) {
-        _warn('Failed to resolve autodiscover for %s', domain, e);
+    // Consulta A y AAAA en paralelo para cubrir también endpoints IPv6-only.
+    const [aRes, aaaaRes] = await Promise.allSettled([
+        queryDNS(host, 'A', opts),
+        queryDNS(host, 'AAAA', opts)
+    ]);
+    if (aRes.status === 'rejected' && aaaaRes.status === 'rejected') {
+        _warn('Failed to resolve autodiscover for %s', domain, aRes.reason);
         return { cname: null, ips: [], status: 'unavailable' };
+    }
+    for (const res of [aRes, aaaaRes]) {
+        if (res.status !== 'fulfilled' || !res.value || !res.value.Answer) continue;
+        for (const a of res.value.Answer) {
+            if (a.type === 5 && a.data && !cname) cname = String(a.data).replace(/\.$/, '').toLowerCase();
+            if ((a.type === 1 || a.type === 28) && a.data) ips.push(a.data);
+        }
+    }
+    if (!cname && !ips.length && (aRes.status === 'rejected' || aaaaRes.status === 'rejected')) {
+        // Si una consulta falló y la otra vino vacía (sin NXDOMAIN confirmado), no se puede asegurar ausencia.
+        const okRes = aRes.status === 'fulfilled' ? aRes.value : aaaaRes.value;
+        if (!okRes || okRes.Status !== 3) {
+            _warn('Incomplete autodiscover resolution for %s', domain, aRes.reason || aaaaRes.reason);
+            return { cname: null, ips: [], status: 'unavailable' };
+        }
     }
     const status = (cname || ips.length) ? 'ok' : 'nxdomain';
     return { cname, ips: [...new Set(ips)], status };
@@ -1625,10 +1713,20 @@ export async function checkLookalikes(candidates, baseline, opts = {}) {
         const txtTokens = extractVerificationTokens(txt || []);
         // El SPF dice si puede enviar correo en su nombre (lo usa assessLookalikeRisk): null
         // si no publica, undefined si no se pudo consultar.
-        const spf = txt ? (txt.find(v => /^v=spf1\b/i.test(v.trim())) || null) : undefined;
+        const spf = txt ? (txt.find(isSpfRecord) || null) : undefined;
+        const dmarcRec = dmarc ? (dmarc.find(isDmarcRecord) || null) : undefined;
         const ownReason = lookalikeOwnershipReason({ mx, ns, links, dmarcAddrs, txtTokens }, baseline);
         const kind = ownReason ? 'own' : 'mx';
-        found.push({ ...candidate, index, mx, ns, spf, kind, ...(ownReason ? { ownReason } : {}) });
+        found.push({
+            ...candidate,
+            index,
+            mx,
+            ns,
+            spf,
+            ...(dmarcRec !== undefined ? { dmarc: dmarcRec } : {}),
+            kind,
+            ...(ownReason ? { ownReason } : {})
+        });
     }));
     // Primero lo que puede recibir correo y no es del auditado; dentro de cada grupo, el
     // orden de prioridad del generador.
@@ -1670,20 +1768,24 @@ export async function checkMailSubdomains(names, opts = {}) {
             const targetRes = await queryDNS(cname, 'A', opts).catch(() => null);
             cnameNxdomain = Boolean(targetRes && targetRes.Status === 3);
         }
+        // Un nodo con CNAME no puede tener TXT ni MX propios (RFC 1034 §3.6.2 / RFC 2181 §10.1):
+        // los que devuelve el resolver recursivo pertenecen al destino del alias (p. ej. el SPF
+        // o MX corporativo de Shopify, Vercel o SendGrid), no al subdominio auditado.
         const row = classifyMailSubdomain(name, {
-            spf: spf.status === 'fulfilled' ? spf.value.record : null,
-            mx: mx.status === 'fulfilled' ? mx.value.map(r => r.host) : [],
+            spf: !cname && spf.status === 'fulfilled' ? spf.value.record : null,
+            mx: !cname && mx.status === 'fulfilled' ? mx.value.map(r => r.host) : [],
             dmarc: dmarc.status === 'fulfilled' ? dmarc.value : null,
             dmarcUnavailable: dmarc.status === 'rejected',
             cname,
             cnameNxdomain
         });
-        return row.sends || row.receives || row.danglingCname ? row : null;
+        return row.sends || row.receives || row.danglingCname || row.takeoverState === 'wildcard_saas' ? row : null;
     }));
     if (opts.signal && opts.signal.aborted) throw abortError();
     const found = rows.filter(Boolean)
         .sort((a, b) => (Number(b.danglingCname === true) - Number(a.danglingCname === true))
-            || (Number(b.spoofable === true) - Number(a.spoofable === true))
+            || (Number(b.spoofable === true && (b.sends || b.receives)) - Number(a.spoofable === true && (a.sends || a.receives)))
+            || (Number(b.takeoverState === 'wildcard_saas') - Number(a.takeoverState === 'wildcard_saas'))
             || a.name.localeCompare(b.name));
     return { checked: (names || []).length, found, unresolved };
 }

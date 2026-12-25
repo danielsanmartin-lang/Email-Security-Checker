@@ -3,6 +3,81 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/)
 y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [5.8.0] - 2026-12-25
+
+Mayor precisión DNS/RFC, TTLs visibles en todos los registros, panel en vivo de Plan de
+remediación, exportación JSON, paridad completa de Markdown, mejoras de navegación y modo
+claro/oscuro, y corrección de 7 fallos detectados en auditoría.
+
+### Añadido
+
+- **Panel en vivo de Plan de remediación** (`js/ui/remediationPanel.js`): los registros DNS y el
+  fichero MTA-STS propuestos por `remediation.js` se muestran directamente en la interfaz web con
+  botón de copia por propuesta.
+- **Exportación JSON** (`generateReportJSON` / `exportToJSON` y botón `#export-json-btn`):
+  descarga estructurada del análisis, la puntuación y el plan de remediación.
+- **TTLs DNS visibles** (`formatTtl`): se capturan los TTL de las respuestas DoH (tanto JSON de
+  Google/Cloudflare como binario RFC 8484 de Quad9) y se muestran en MX, SPF, DMARC, DKIM, BIMI,
+  MTA-STS, TLS-RPT y en los informes exportados.
+- **Navegación rápida, filtro de hallazgos y enlace compartible**: barra `#panel-nav` para saltar
+  entre paneles, filtro por severidad (`Todo / Errores / Avisos`) en la tarjeta de puntuación,
+  soporte de `popstate` (Atrás/Adelante), limpieza de `?domain=` en «Nuevo análisis» y botón
+  «Copiar enlace».
+- **Modo claro / oscuro** (`#theme-toggle-btn`, persistido en `localStorage` con respaldo en
+  `prefers-color-scheme`) y nueva paleta `[data-theme="light"]`.
+- **Icono PNG 180×180 (`apple-touch-icon.png`)** para iOS/PWA y separación de `any` y `maskable`
+  en `manifest.webmanifest`.
+
+### Cambiado
+
+- **Paridad completa del informe Markdown** con el informe HTML/PDF: incluye hospedaje del correo,
+  SEG/ICES con confianza y evidencia, servicios terceros de SPF, awareness completo (evidencias,
+  notas, señales indirectas y avisos), tabla de parecidos de 6 columnas con alertas, NS,
+  verificaciones TXT, SRV, RBL por MX, autorización externa DMARC (RFC 9990) y notas de remediación.
+- **Limpieza SPF ampliada** en `spfRemediations()`: retira el mecanismo obsoleto `ptr`, deduplica
+  `include:` repetidos y elimina términos inalcanzables situados tras `all`.
+- **Precisión DNS/RFC**:
+  - `getSPF()` es insensible a mayúsculas y exige límite de token (`/^v=spf1(?:\s|$)/i`).
+  - `finding_spf_too_long` evalúa cada tramo `<character-string>` individual en bytes UTF-8
+    (`extractTxtChunks`) en vez de la cadena ya concatenada.
+  - Bypass de SEG detectado también cuando coexiste un MX secundario propio (`self`) o desconocido
+    (`unknown`) junto al gateway (`finding_filter_bypass_host`).
+  - Auditoría de bloqueo defensivo (`v=spf1 -all` + DMARC `p=reject`) en los dominios parecidos
+    propios identificados automáticamente por DNS.
+  - Distinción en Subdomain Takeover entre CNAME huérfano confirmado (`NXDOMAIN`) y delegación
+    hacia proveedores SaaS con DNS wildcard (`wildcard_saas`).
+  - `getAutodiscover()` consulta `A` y `AAAA` en paralelo; `getMTASTS()` y `getTLSRPT()` detectan
+    múltiples registros TXT conflictivos (RFC 8461 §3.1 / RFC 8460 §3.1).
+- **Accesibilidad y build**: restauración uniforme del foco al cerrar cualquier modal (también con
+  `Escape`), `aria-label` en `#add-kb-close` y `#dkim-info-close`, eliminación de estilos inline en
+  modales/cabeceras y minificación de `css/style.css` con `esbuild` en `scripts/build.mjs`.
+
+### Corregido
+
+- **RBL en exportación Markdown**: `generateReportMarkdown()` desestructuraba `{ listed }` sobre el
+  número devuelto por `rblListedCount()`, reportando siempre las IPs como limpias.
+- **Código de país en IPs MX**: `mxNetworkView()` ahora lee `intel.cc` (el campo real de
+  `getIpIntel()`), manteniendo `intel.country` por compatibilidad.
+- **Enlaces de salto del scorecard**: `findingTargetPanel()` enlaza correctamente
+  `finding_filter_*`, `finding_tls_rpt_*`, `finding_transport_not_applicable`,
+  `finding_sender_surface*`, `finding_dns_zone_servfail`, `finding_dmarc_reporting_*` y
+  `finding_dmarc_ruf_only`.
+- **Falsos subdominios con correo por herencia de CNAME**: `checkMailSubdomains()` descarta SPF y
+  MX heredados del destino cuando el subdominio tiene un `CNAME` (RFC 1034 §3.6.2).
+- **«Forzar refresco» y guardado de Ajustes**: vacían ahora las cachés de Certificate Transparency
+  (`clearCtCache`) y RDAP (`clearRdapCache`), además de DNS.
+- **`splitTxt()` en `remediation.js`**: reserva el octeto del espacio final en fragmentos
+  intermedios para no emitir nunca cadenas TXT de 256 octetos (RFC 1035).
+- **Fechas y números del visor DMARC RUA en alemán**: usa `getLocale()` (`de-DE`, `es-ES`, `en-US`)
+  en lugar de fijar `en-US` para idiomas distintos del español.
+- **Compatibilidad Windows en `scripts/build.test.js`**: eliminado el hashbang innecesario de
+  `scripts/build.mjs` que fallaba al transformarse en Vite con saltos CRLF.
+
+### Eliminado
+
+- **Botón manual «Es nuestro / No es nuestro»** (`js/ownLookalikes.js`), pensado solo para
+  dominios propios y sustituido por la detección automática por DNS.
+
 ## [5.7.0] - 2026-12-21
 
 Menos dependencia de servicios frágiles, textos que no afirman más de lo que el DNS permite

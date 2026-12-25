@@ -2,7 +2,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { renderResults } from './ui.js';
 import { analyze, calculateScoreAndFindings } from './analyzer.js';
-import { generateReportHTML, generateReportMarkdown } from './export.js';
+import { generateReportHTML, generateReportMarkdown, generateReportJSON } from './export.js';
+import { findingTargetPanel, formatTtl } from './viewmodel.js';
 import { renderMailSubdomains } from './ui/mailSubdomainsPanel.js';
 import { state } from './state.js';
 import { saveSettings, DEFAULT_SETTINGS } from './settings.js';
@@ -14,7 +15,8 @@ const CONTAINER_IDS = [
     'spf-raw', 'spf-table-body', 'spf-services-summary', 'spf-tree-body',
     'dmarc-raw', 'dmarc-body', 'dmarc-reporting-body', 'spf-lookups-count',
     'dkim-body', 'bimi-body', 'reputation-body', 'reputation-status',
-    'advanced-dns-body', 'awareness-body', 'awareness-badge', 'score-number', 'score-grade'
+    'advanced-dns-body', 'awareness-body', 'awareness-badge', 'remediation-body', 'remediation-badge',
+    'score-number', 'score-grade'
 ];
 
 function buildDom() {
@@ -736,5 +738,111 @@ describe('v5.3: DKIM/DANE, árbol SPF void/macro/coste, MX IP/ASN, subdominios t
         // El nombre del ASN aparece una sola vez para las dos IPs agrupadas.
         expect(mxBody.textContent.match(/AS174 COGENT-174/g)).toHaveLength(1);
         expect(mxBody.textContent).toContain('130.117.89.6');
+    });
+
+    it('usa el campo cc de getIpIntel, exporta RBL listadas en Markdown y enlaza todos los hallazgos a su panel', () => {
+        const result = analyze(
+            [{ priority: 10, host: 'mx1.acme.es' }],
+            'v=spf1 include:_spf.google.com -all',
+            'v=DMARC1; p=reject; rua=mailto:dmarc@acme.es',
+            { domain: 'acme.es' }
+        );
+        result.spfLookups = 1;
+        result.mxDetails = {
+            'mx1.acme.es': { ips: ['198.51.100.25'], cname: null, unresolved: false, hasPrivateIp: false }
+        };
+        // Forma real devuelta por getIpIntel() en api.js (`cc`, sin `country`).
+        result.ipIntel = {
+            '198.51.100.25': { ip: '198.51.100.25', asn: '64512', asName: 'ACME-ES', cc: 'ES' }
+        };
+        result.rblResults = [
+            {
+                host: 'mx1.acme.es',
+                ip: '198.51.100.25',
+                checks: [
+                    { rbl: 'Spamhaus ZEN', status: 'listed', listed: true },
+                    { rbl: 'Spamcop', status: 'clean', listed: false }
+                ]
+            }
+        ];
+        result.scoreCard = calculateScoreAndFindings(result);
+        renderResults('acme.es', result);
+
+        expect(document.getElementById('mx-body').textContent).toContain('198.51.100.25 · AS64512 ACME-ES (ES)');
+
+        state.currentDomain = 'acme.es';
+        state.currentResult = result;
+        const md = generateReportMarkdown();
+        expect(md).toContain('198.51.100.25 (AS64512 ACME-ES (ES))');
+        expect(md).toContain('- **Reputación en Listas Negras (RBL):** ⚠ Listado en 1 lista(s)');
+
+        expect(findingTargetPanel('finding_filter_seg')).toBe('panel-security');
+        expect(findingTargetPanel('finding_filter_bypass')).toBe('panel-security');
+        expect(findingTargetPanel('finding_tls_rpt_ok')).toBe('panel-advanced-dns');
+        expect(findingTargetPanel('finding_tls_rpt_rua_invalid')).toBe('panel-advanced-dns');
+        expect(findingTargetPanel('finding_transport_not_applicable')).toBe('panel-advanced-dns');
+        expect(findingTargetPanel('finding_sender_surface')).toBe('panel-spf');
+        expect(findingTargetPanel('finding_sender_surface_with_ips')).toBe('panel-spf');
+        expect(findingTargetPanel('finding_dns_zone_servfail')).toBe('panel-dkim');
+        expect(findingTargetPanel('finding_dmarc_reporting_ok')).toBe('panel-dmarc-reporting');
+        expect(findingTargetPanel('finding_dmarc_ruf_only')).toBe('panel-dmarc-reporting');
+        expect(findingTargetPanel('finding_dmarc_policy_reject')).toBe('panel-dmarc');
+        expect(findingTargetPanel('finding_enforcement_ready')).toBe('panel-dmarc');
+    });
+
+    it('renderiza TTLs, panel en vivo de remediación, paridad completa de Markdown y exportación JSON', () => {
+        expect(formatTtl(45)).toBe('45s');
+        expect(formatTtl(300)).toBe('5m');
+        expect(formatTtl(3600)).toBe('1h');
+        expect(formatTtl(90000)).toBe('1d 1h');
+        expect(formatTtl(null)).toBeNull();
+
+        const result = analyze(
+            [{ priority: 10, host: 'mx1.acme.es', ttl: 300 }],
+            'v=spf1 include:_spf.google.com ptr -all',
+            'v=DMARC1; p=none; rua=mailto:dmarc@externo.org',
+            {
+                domain: 'acme.es',
+                spfData: { record: 'v=spf1 include:_spf.google.com ptr -all', records: ['v=spf1 include:_spf.google.com ptr -all'], multiple: false, ttl: 600 },
+                dmarcData: { record: 'v=DMARC1; p=none; rua=mailto:dmarc@externo.org', records: ['v=DMARC1; p=none; rua=mailto:dmarc@externo.org'], multiple: false, ttl: 3600 },
+                nsRecords: ['ns1.cloudflare.com'],
+                nsProvider: { name: 'Cloudflare DNS', hint: 'Proxy/DNS' },
+                txtVerifications: [{ name: 'Google', category: 'other', record: 'google-site-verification=abc' }],
+                srvRecords: { autodiscover: [{ priority: '0', weight: '0', port: '443', target: 'autodiscover.outlook.com' }] }
+            }
+        );
+        result.spfLookups = 2;
+        result.dkimRecords = { records: [{ selector: 'google', record: 'v=DKIM1; k=ed25519; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', ttl: 1800 }], errors: [] };
+        result.bimiRecord = { record: 'v=BIMI1; l=https://acme.es/logo.svg', logo: 'https://acme.es/logo.svg', vmc: null, ttl: 86400 };
+        result.dmarcExternalAuth = [{ uri: 'mailto:dmarc@externo.org', destDomain: 'externo.org', authorized: false }];
+        result.scoreCard = calculateScoreAndFindings(result);
+        renderResults('acme.es', result);
+
+        expect(document.getElementById('mx-body').textContent).toContain('TTL 5m');
+        expect(document.getElementById('dkim-body').textContent).toContain('TTL 30m');
+        expect(document.getElementById('bimi-body').textContent).toContain('TTL 1d');
+        expect(document.getElementById('remediation-body').textContent).toContain('_dmarc.acme.es');
+        expect(document.getElementById('remediation-body').querySelector('[data-copy-remediation]')).not.toBeNull();
+        expect(document.querySelectorAll('#score-findings [data-finding-filter]')).toHaveLength(3);
+
+        state.currentDomain = 'acme.es';
+        state.currentResult = result;
+        const md = generateReportMarkdown();
+        expect(md).toContain('TTL 5m');
+        expect(md).toContain('TTL 10m');
+        expect(md).toContain('TTL 1h');
+        expect(md).toContain('Cloudflare DNS');
+        expect(md).toContain('google-site-verification=abc');
+        expect(md).toContain('autodiscover.outlook.com:443');
+        expect(md).toContain('externo.org');
+
+        const parsed = JSON.parse(generateReportJSON());
+        expect(parsed).toMatchObject({
+            schemaVersion: '1.0',
+            domain: 'acme.es',
+            scoreCard: { score: result.scoreCard.score }
+        });
+        expect(Array.isArray(parsed.remediations)).toBe(true);
+        expect(parsed.remediations.length).toBeGreaterThan(0);
     });
 });

@@ -2117,7 +2117,6 @@ span.tooltip-trigger.spf-tree-error { cursor: help; text-decoration: underline d
 .lookalike-domain--short { white-space: nowrap; }
 .lookalike-risk { min-width: 220px; }
 .lookalike-reasons { display: block; margin-top: 4px; font-size: 0.72rem; line-height: 1.4; color: var(--text-muted); }
-.lookalike-own-btn { margin-top: 6px; }
 .lookalike-alert {
     margin: 0 0 12px; padding: 10px 12px; border-left: 3px solid var(--accent-rose);
     border-radius: 6px; background: rgba(239,68,68,0.08); font-size: 0.8rem; line-height: 1.5;
@@ -2302,4 +2301,143 @@ span.tooltip-trigger.spf-tree-error { cursor: help; text-decoration: underline d
         content: attr(data-label); font-family: var(--font-sans); font-size: 0.72rem; color: var(--text-muted);
     }
     .lookalike-table--cards td[data-label] > * { grid-column: 2; }
+}
+
+/* ===== v5.8: UX, accesibilidad, TTLs, navegación rápida, remediación en vivo y tema claro ===== */
+.header__actions { display: flex; align-items: center; gap: 16px; }
+.result-header__actions { display: flex; gap: 12px; flex-wrap: wrap; }
+.modal__content--md { max-width: 650px; }
+.modal__content--lg { max-width: 760px; }
+.search-btn--block { width: 100%; justify-content: center; }
+
+.theme-icon--moon { display: none; }
+[data-theme="light"] .theme-icon--sun { display: none; }
+[data-theme="light"] .theme-icon--moon { display: block; }
+
+.ttl-badge {
+    display: inline-flex; align-items: center;
+    padding: 1px 7px; border-radius: 100px;
+    font-family: var(--font-mono); font-size: 0.68rem; font-weight: 600;
+    color: var(--text-muted); background: rgba(99, 102, 241, 0.1);
+    border: 1px solid var(--border); white-space: nowrap;
+}
+.panel-ttl-badge { margin-left: 8px; }
+
+.result-header__export--json {
+    background: rgba(139, 92, 246, 0.1); border-color: rgba(139, 92, 246, 0.28);
+    color: var(--accent-violet);
+}
+.result-header__export--json:hover { background: rgba(139, 92, 246, 0.2); }
+
+/* Barra de navegación rápida entre paneles */
+.panel-nav {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin-bottom: 16px; padding: 10px 14px;
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: var(--radius-md); backdrop-filter: blur(16px);
+}
+.panel-nav__pill {
+    padding: 4px 11px; border-radius: 100px;
+    background: rgba(99, 102, 241, 0.08); border: 1px solid var(--border);
+    color: var(--text-secondary); font-size: 0.76rem; font-weight: 600;
+    cursor: pointer; white-space: nowrap; transition: all 0.15s;
+}
+.panel-nav__pill:hover {
+    background: rgba(99, 102, 241, 0.18); color: var(--text-primary);
+    border-color: var(--accent-indigo);
+}
+.panel-nav__pill:focus-visible { outline: 2px solid var(--accent-indigo); outline-offset: 2px; }
+
+/* Filtro de hallazgos en la tarjeta de puntuación */
+.findings-filter {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+.findings-filter__btn {
+    padding: 3px 10px; border-radius: 100px;
+    background: transparent; border: 1px solid var(--border);
+    color: var(--text-secondary); font-size: 0.73rem; font-weight: 600;
+    cursor: pointer; transition: all 0.15s;
+}
+.findings-filter__btn:hover:not(:disabled) {
+    border-color: var(--accent-indigo); color: var(--text-primary);
+}
+.findings-filter__btn.is-active {
+    background: rgba(99, 102, 241, 0.18); border-color: var(--accent-indigo);
+    color: var(--text-primary);
+}
+.findings-filter__btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.findings-filter__btn:focus-visible { outline: 2px solid var(--accent-indigo); outline-offset: 2px; }
+
+/* Panel en vivo de Plan de remediación */
+.remediation-list { display: grid; gap: 12px; }
+.remediation-card {
+    padding: 12px 14px; border-radius: var(--radius-sm);
+    background: rgba(15, 23, 42, 0.35); border: 1px solid var(--border);
+}
+.remediation-card__head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; flex-wrap: wrap; margin-bottom: 8px;
+}
+.remediation-card__host { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.remediation-card__target { font-size: 0.8rem; color: var(--text-primary); overflow-wrap: anywhere; }
+.remediation-card__target code { font-family: var(--font-mono); font-size: 0.78rem; }
+.remediation-card__code {
+    margin: 0 0 8px; white-space: pre-wrap; word-break: break-all;
+    border-radius: 6px; font-size: 0.76rem;
+}
+.remediation-card__notes {
+    margin: 0; padding-left: 18px;
+    font-size: 0.78rem; line-height: 1.5; color: var(--text-secondary);
+}
+.remediation-card__notes li + li { margin-top: 2px; }
+
+/* Modo claro */
+[data-theme="light"] {
+    --bg-primary: #f8fafc;
+    --bg-secondary: #ffffff;
+    --bg-card: rgba(255, 255, 255, 0.92);
+    --bg-card-hover: #f1f5f9;
+    --border: rgba(99, 102, 241, 0.2);
+    --border-hover: rgba(99, 102, 241, 0.42);
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --text-muted: #64748b;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+    --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.08);
+    --shadow-lg: 0 10px 30px rgba(15, 23, 42, 0.1);
+    --shadow-glow: 0 0 24px rgba(99, 102, 241, 0.08);
+}
+[data-theme="light"] .bg-glow { opacity: 0.45; }
+[data-theme="light"] .search-input-wrapper,
+[data-theme="light"] .form-group .search-input { background: #ffffff; }
+[data-theme="light"] .form-group input[readonly] { background: #f1f5f9; color: #0369a1; }
+[data-theme="light"] .loading-step,
+[data-theme="light"] .mx-record,
+[data-theme="light"] .info-block,
+[data-theme="light"] .dmarc-item,
+[data-theme="light"] .reporting-item,
+[data-theme="light"] .finding-item,
+[data-theme="light"] .rbl-item,
+[data-theme="light"] .advanced-dns-section,
+[data-theme="light"] .awareness-card,
+[data-theme="light"] .rua-stat,
+[data-theme="light"] .rua-dropzone,
+[data-theme="light"] .score-cat,
+[data-theme="light"] .remediation-card {
+    background: #f1f5f9;
+}
+[data-theme="light"] .panel__raw-record,
+[data-theme="light"] .awareness-header-input {
+    background: #eef2ff;
+    color: #1e293b;
+}
+[data-theme="light"] .lang-dropdown,
+[data-theme="light"] .modal__content,
+[data-theme="light"] .tooltip-helper {
+    background: #ffffff;
+    color: #0f172a;
+}
+[data-theme="light"] .modal__overlay {
+    background: rgba(15, 23, 42, 0.45);
 }

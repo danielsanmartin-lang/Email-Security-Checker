@@ -54,7 +54,17 @@ export function renderScorePanel(result) {
         }
 
         if (findingsEl) {
-            findingsEl.innerHTML = html`${findings.map(f => {
+            const errorCount = findings.filter(f => f.status === 'error').length;
+            const warnCount = findings.filter(f => f.status === 'warning').length;
+            const filterBar = findings.length > 0
+                ? html`<div class="findings-filter" role="group" aria-label="${t.findings_filter_aria || ''}">
+                    <button type="button" class="findings-filter__btn is-active" data-finding-filter="all" aria-pressed="true">${t.findings_filter_all} (${findings.length})</button>
+                    <button type="button" class="findings-filter__btn" data-finding-filter="error" aria-pressed="false"${raw(errorCount === 0 ? ' disabled' : '')}>${t.findings_filter_errors} (${errorCount})</button>
+                    <button type="button" class="findings-filter__btn" data-finding-filter="warning" aria-pressed="false"${raw(warnCount === 0 ? ' disabled' : '')}>${t.findings_filter_warnings} (${warnCount})</button>
+                </div>`
+                : raw('');
+
+            findingsEl.innerHTML = html`${filterBar}${findings.map(f => {
                 let iconColor = 'currentColor';
                 let svgIcon = '';
                 if (f.status === 'success') {
@@ -86,13 +96,14 @@ export function renderScorePanel(result) {
                 
                 const text = resolveFindingText(t, f);
                 const targetPanel = findingTargetPanel(f.key);
+                const statusAttr = f.status || 'info';
 
                 return targetPanel
-                    ? html`<div class="finding-item finding-item--link" data-scroll-panel="${targetPanel}" role="button" tabindex="0" title="${t.finding_jump_hint || ''}">
+                    ? html`<div class="finding-item finding-item--link" data-finding-status="${statusAttr}" data-scroll-panel="${targetPanel}" role="button" tabindex="0" title="${t.finding_jump_hint || ''}">
                         <div class="finding-item__icon">${raw(svgIcon)}</div>
                         <span class="finding-item__text">${text}</span>
                     </div>`
-                    : html`<div class="finding-item">
+                    : html`<div class="finding-item" data-finding-status="${statusAttr}">
                         <div class="finding-item__icon">${raw(svgIcon)}</div>
                         <span class="finding-item__text">${text}</span>
                     </div>`;

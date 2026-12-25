@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { analyze, extractRootDomain, calculateScoreAndFindings, collectSpfDomains, collectSpfTreeIssues, collectSpfDuplicateIncludes, detectAutodiscoverSrvConflict, identifySPFService, identifyDMARCReporter, detectSecurityLayers, classifyInboundFilter, identifyTXTVerifications, identifyMX, isSameBrand, letterGrade, GRADE_BANDS, NO_ENFORCEMENT_CAP, UNVERIFIED_CAP } from './analyzer.js';
+import { analyze, extractRootDomain, calculateScoreAndFindings, collectSpfDomains, collectSpfTreeIssues, collectSpfDuplicateIncludes, detectAutodiscoverSrvConflict, identifySPFService, identifyDMARCReporter, detectSecurityLayers, classifyInboundFilter, identifyTXTVerifications, identifyMX, isSameBrand, letterGrade, GRADE_BANDS, NO_ENFORCEMENT_CAP, UNVERIFIED_CAP, SCORE_WEIGHTS } from './analyzer.js';
 
 describe('collectSpfDomains', () => {
     it('aplana includes/redirects de todo el árbol SPF', () => {
@@ -1876,5 +1876,65 @@ describe('Bloque 2: preparación para enforcement (5A) y postura en cuarentena (
         });
         expect(rCard.posture).toEqual({ key: 'protected', class: 'safe', mode: 'reject' });
         expect(postureText(translations.es, rCard.posture)).toBe('Protegido');
+    });
+});
+
+describe('v5.8: tramos SPF >255 bytes, bypass SEG con MX propio/desconocido y múltiples MTA-STS/TLS-RPT', () => {
+    it('no emite finding_spf_too_long si el SPF supera 255 caracteres pero cada tramo TXT es ≤255 bytes', () => {
+        const longSpf = `v=spf1 ${'ip4:198.51.100.1 '.repeat(20)}-all`;
+        const splitRes = analyze(
+            [{ priority: 10, host: 'mx.acme.com' }],
+            longSpf,
+            'v=DMARC1; p=reject; rua=mailto:d@acme.com',
+            { domain: 'acme.com', spfData: { record: longSpf, records: [longSpf], multiple: false, maxChunkBytes: 220 } }
+        );
+        const cardOk = calculateScoreAndFindings(splitRes);
+        expect(cardOk.findings.some(f => f.key === 'finding_spf_too_long')).toBe(false);
+
+        const oversizedRes = analyze(
+            [{ priority: 10, host: 'mx.acme.com' }],
+            longSpf,
+            'v=DMARC1; p=reject; rua=mailto:d@acme.com',
+            { domain: 'acme.com', spfData: { record: longSpf, records: [longSpf], multiple: false, maxChunkBytes: 310 } }
+        );
+        const cardWarn = calculateScoreAndFindings(oversizedRes);
+        expect(cardWarn.findings.some(f => f.key === 'finding_spf_too_long')).toBe(true);
+    });
+
+    it('detecta bypass de SEG cuando coexiste con un MX propio (self) o desconocido (unknown)', () => {
+        const rSelf = analyze(
+            [{ priority: 10, host: 'mx.mimecast.com' }, { priority: 20, host: 'mail.acme.com' }],
+            'v=spf1 -all',
+            'v=DMARC1; p=reject; rua=mailto:d@acme.com',
+            { domain: 'acme.com' }
+        );
+        expect(rSelf.inboundFilter.bypassMx).toEqual(['mail.acme.com']);
+        const cardSelf = calculateScoreAndFindings(rSelf);
+        expect(cardSelf.filtering.score).toBe(SCORE_WEIGHTS.filterBypass);
+        expect(cardSelf.findings.some(f => f.key === 'finding_filter_bypass_host')).toBe(true);
+
+        const rUnk = analyze(
+            [{ priority: 10, host: 'mxa-001.gslb.pphosted.com' }, { priority: 30, host: 'backup.isp-desconocido.net' }],
+            'v=spf1 -all',
+            'v=DMARC1; p=reject; rua=mailto:d@acme.com',
+            { domain: 'acme.com' }
+        );
+        expect(rUnk.inboundFilter.bypassMx).toEqual(['backup.isp-desconocido.net']);
+    });
+
+    it('invalida MTA-STS y TLS-RPT (0 puntos + error) cuando hay múltiples registros TXT', () => {
+        const r = analyze(
+            [{ priority: 10, host: 'mx.acme.com' }],
+            'v=spf1 -all',
+            'v=DMARC1; p=reject; rua=mailto:d@acme.com',
+            {
+                domain: 'acme.com',
+                mtaSts: { record: 'v=STSv1; id=1', records: ['v=STSv1; id=1', 'v=STSv1; id=2'], multiple: true },
+                tlsRpt: { record: 'v=TLSRPTv1; rua=mailto:a@acme.com', records: ['v=TLSRPTv1; rua=mailto:a@acme.com', 'v=TLSRPTv1; rua=mailto:b@acme.com'], multiple: true, rua: ['mailto:a@acme.com'] }
+            }
+        );
+        const card = calculateScoreAndFindings(r);
+        expect(card.findings.some(f => f.key === 'finding_mta_sts_multiple' && f.status === 'error')).toBe(true);
+        expect(card.findings.some(f => f.key === 'finding_tls_rpt_multiple' && f.status === 'error')).toBe(true);
     });
 });

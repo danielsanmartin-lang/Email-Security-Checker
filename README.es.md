@@ -269,7 +269,11 @@ Cada push/PR ejecuta en CI mediante GitHub Actions:
 
 > El detalle de las versiones recientes vive ahora en **[CHANGELOG.md](CHANGELOG.md)** (formato Keep a Changelog). Abajo se conserva el historial largo por compatibilidad.
 
-### v5.7.0 — Quad9 vuelve a funcionar, textos más prudentes y nota de privacidad (Actual)
+### v5.8.0 — Precisión DNS/RFC, remediación en vivo, exportación JSON, TTLs y tema claro/oscuro (Actual)
+
+Ver **[CHANGELOG.md](CHANGELOG.md)**. En una línea: corrige 7 fallos confirmados (RBL en Markdown, país `cc` en IPs MX, enlaces de salto del scorecard, falsos subdominios por CNAME, limpieza de cachés CT/RDAP en refresco forzado, tramos TXT de 256 octetos y fechas alemanas en el visor RUA); mejora la precisión DNS/RFC (SPF insensible a mayúsculas con límite de token, comprobación por tramo de 255 bytes, bypass de SEG con MX propio/desconocido, auditoría defensiva de parecidos propios, distinción `NXDOMAIN` vs wildcard SaaS en takeover, `AAAA` en autodiscover, múltiples TXT en `_mta-sts`/`_smtp._tls` y TTLs visibles); añade panel en vivo de Plan de remediación, paridad completa de Markdown, exportación JSON, barra de navegación rápida, filtro de hallazgos, `popstate` + Copiar enlace, tema claro/oscuro, CSS minificado en build y `apple-touch-icon.png` (180×180); y retira el botón manual «Es nuestro».
+
+### v5.7.0 — Quad9 vuelve a funcionar, textos más prudentes y nota de privacidad
 
 Ver **[CHANGELOG.md](CHANGELOG.md)**. En una línea: Quad9 vuelve a funcionar (formato binario de RFC 8484); los certificados se piden primero al servicio propio de la app, con caché; un dominio parecido solo es de riesgo alto si puede enviar correo, y se puede marcar como propio; los textos ya no afirman más de lo que el DNS permite saber; y el pie lleva una nota de privacidad.
 

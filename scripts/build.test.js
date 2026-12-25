@@ -41,11 +41,14 @@ describe('scripts/build.mjs', () => {
         expect(csp(built)).toBe(csp(source));
     });
 
-    it('las fuentes que pide el CSS existen junto a él', async () => {
+    it('las fuentes que pide el CSS existen junto a él y el CSS sale minificado', async () => {
+        const sourceCss = await readFile(new URL('../css/style.css', import.meta.url), 'utf8');
         const css = await readFile(join(out.outDir, out.css), 'utf8');
+        expect(css.length).toBeLessThan(sourceCss.length);
         const urls = [...css.matchAll(/url\(['"]?([^'")]+)['"]?\)/g)].map(m => m[1]).filter(u => !u.startsWith('data:'));
         expect(urls.length).toBeGreaterThan(0);
         for (const u of urls) expect(await exists(join(out.outDir, dirname(out.css), u)), u).toBe(true);
+        expect(await exists(join(out.outDir, 'apple-touch-icon.png'))).toBe(true);
     });
 
     it('el service worker precarga exactamente lo publicado, con su generación', async () => {

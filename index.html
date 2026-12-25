@@ -40,7 +40,7 @@
     <meta name="twitter:description" content="Auditoría de seguridad de correo (SPF, DMARC, DKIM, BIMI, MTA-STS, DANE, DNSSEC) directamente desde el navegador.">
 
     <link rel="manifest" href="manifest.webmanifest">
-    <link rel="apple-touch-icon" href="icon.svg">
+    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 
     <!-- Tipografías autoalojadas: ver css/style.css (@font-face) -->
     <link rel="stylesheet" href="css/style.css">
@@ -76,7 +76,28 @@
                 </div>
             </div>
             
-            <div class="header__actions" style="display: flex; align-items: center; gap: 16px;">
+            <div class="header__actions">
+                <!-- Tema claro / oscuro -->
+                <button type="button" class="icon-btn theme-toggle-btn" id="theme-toggle-btn"
+                    data-i18n-title="theme_toggle" data-i18n-aria-label="theme_toggle"
+                    title="Cambiar tema claro/oscuro" aria-label="Cambiar tema claro/oscuro" aria-pressed="false">
+                    <svg class="theme-icon theme-icon--sun" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="5" />
+                        <line x1="12" y1="1" x2="12" y2="3" />
+                        <line x1="12" y1="21" x2="12" y2="23" />
+                        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+                        <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+                        <line x1="1" y1="12" x2="3" y2="12" />
+                        <line x1="21" y1="12" x2="23" y2="12" />
+                        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+                        <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+                    </svg>
+                    <svg class="theme-icon theme-icon--moon" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                    </svg>
+                </button>
                 <!-- Ajustes -->
                 <button type="button" class="icon-btn" id="settings-btn" data-i18n-title="settings_title"
                     data-i18n-aria-label="settings_title" title="Ajustes" aria-label="Ajustes">
@@ -430,7 +451,7 @@
                     <p class="result-header__subtitle" data-i18n="dns_tech_report">🔍 Reporte Técnico de DNS</p>
                     <p class="result-header__pending-warn" id="export-pending-note" data-i18n="export_bg_pending_warn" hidden>Nota: el informe se exportó mientras seguían activos análisis en segundo plano.</p>
                 </div>
-                <div class="result-header__actions" style="display: flex; gap: 12px; flex-wrap: wrap;">
+                <div class="result-header__actions">
                     <button class="result-header__export" id="export-google-btn" title="Abrir en Google Docs" data-i18n-title="export_google">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                             stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -471,6 +492,22 @@
                             <path d="M8 17v-5l2 2 2-2v5"></path>
                         </svg>
                         <span data-i18n="export_md">Markdown</span>
+                    </button>
+                    <button class="result-header__export result-header__export--json" id="export-json-btn" title="Descargar como JSON (.json)" data-i18n-title="export_json_title">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1" />
+                            <path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1" />
+                        </svg>
+                        <span data-i18n="export_json">JSON</span>
+                    </button>
+                    <button type="button" class="result-header__new-scan result-header__copy-link" id="copy-link-btn" title="Copiar enlace directo a este análisis" data-i18n-title="copy_link_title">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                        </svg>
+                        <span data-i18n="copy_link_btn">Copiar enlace</span>
                     </button>
                     <button class="result-header__new-scan" id="new-scan-btn" title="Nueva consulta" data-i18n-title="new_scan">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -587,6 +624,22 @@
                     </div>
                 </div>
             </div>
+
+            <!-- Quick Panel Navigation -->
+            <nav class="panel-nav" id="panel-nav" data-i18n-aria-label="panel_nav_aria" aria-label="Navegación rápida de paneles">
+                <button type="button" class="panel-nav__pill" data-scroll-panel="panel-mx" data-i18n="nav_mx">MX</button>
+                <button type="button" class="panel-nav__pill" data-scroll-panel="panel-provider" data-i18n="nav_hosting">Hospedaje</button>
+                <button type="button" class="panel-nav__pill" data-scroll-panel="panel-security" data-i18n="nav_security">Seguridad</button>
+                <button type="button" class="panel-nav__pill" data-scroll-panel="panel-attacks" data-i18n="nav_attacks">Ataques</button>
+                <button type="button" class="panel-nav__pill" data-scroll-panel="panel-lookalike" data-i18n="nav_lookalike">Parecidos</button>
+                <button type="button" class="panel-nav__pill" data-scroll-panel="panel-mailsub" data-i18n="nav_mailsub">Subdominios</button>
+                <button type="button" class="panel-nav__pill" data-scroll-panel="panel-spf" data-i18n="nav_spf">SPF</button>
+                <button type="button" class="panel-nav__pill" data-scroll-panel="panel-dmarc" data-i18n="nav_dmarc">DMARC</button>
+                <button type="button" class="panel-nav__pill" data-scroll-panel="panel-dkim" data-i18n="nav_dkim">DKIM</button>
+                <button type="button" class="panel-nav__pill" data-scroll-panel="panel-reputation" data-i18n="nav_rbl">RBL</button>
+                <button type="button" class="panel-nav__pill" data-scroll-panel="panel-advanced-dns" data-i18n="nav_adv_dns">DNS avanzado</button>
+                <button type="button" class="panel-nav__pill" data-scroll-panel="panel-remediation" data-i18n="nav_remediation">Remediación</button>
+            </nav>
 
             <!-- Detailed Panels -->
             <div class="panels-grid">
@@ -904,6 +957,25 @@
                         <!-- Advanced DNS results rendered here -->
                     </div>
                 </div>
+
+                <!-- Live Remediation Plan Panel -->
+                <div class="panel panel--full" id="panel-remediation">
+                    <div class="panel__header">
+                        <div class="panel__title-row">
+                            <div class="panel__icon panel__icon--dmarc">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+                                </svg>
+                            </div>
+                            <h3 class="panel__title" data-i18n="panel_remediation_title">Plan de remediación</h3>
+                        </div>
+                        <span class="panel__badge" id="remediation-badge"></span>
+                    </div>
+                    <div class="panel__body" id="remediation-body">
+                        <!-- Remediation records rendered here -->
+                    </div>
+                </div>
             </div>
         </section>
 
@@ -1020,9 +1092,9 @@
         <div class="modal__content">
             <div class="modal__header">
                 <h3 class="modal__title" id="add-kb-title" data-i18n="modal_kb_title">Añadir a Knowledge Base</h3>
-                <button class="modal__close" id="add-kb-close">
+                <button class="modal__close" id="add-kb-close" data-i18n-aria-label="close" aria-label="Cerrar">
                     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <line x1="18" y1="6" x2="6" y2="18"></line>
                         <line x1="6" y1="6" x2="18" y2="18"></line>
                     </svg>
@@ -1055,7 +1127,7 @@
                         </select>
                     </div>
                     <div class="modal__actions">
-                        <button type="submit" class="search-btn" style="width: 100%; justify-content: center;" data-i18n="modal_kb_save">Guardar y Analizar de Nuevo</button>
+                        <button type="submit" class="search-btn search-btn--block" data-i18n="modal_kb_save">Guardar y Analizar de Nuevo</button>
                     </div>
                 </form>
             </div>
@@ -1065,7 +1137,7 @@
     <!-- DKIM Info Modal -->
     <div id="score-method-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="score-method-title">
         <div class="modal__overlay" id="score-method-overlay"></div>
-        <div class="modal__content" style="max-width: 760px;">
+        <div class="modal__content modal__content--lg">
             <div class="modal__header">
                 <h3 class="modal__title" id="score-method-title" data-i18n="method_title">Cómo se calcula la nota</h3>
                 <button class="modal__close" id="score-method-close" data-i18n-aria-label="close" aria-label="Cerrar">
@@ -1081,7 +1153,7 @@
 
     <div id="privacy-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="privacy-title">
         <div class="modal__overlay" id="privacy-overlay"></div>
-        <div class="modal__content" style="max-width: 650px;">
+        <div class="modal__content modal__content--md">
             <div class="modal__header">
                 <h3 class="modal__title" id="privacy-title" data-i18n="privacy_title">Privacidad y aviso</h3>
                 <button class="modal__close" id="privacy-close" data-i18n-aria-label="close" aria-label="Cerrar">
@@ -1105,7 +1177,7 @@
                     <li data-i18n="privacy_sent_host"><strong>GitHub Pages</strong>, que aloja esta página.</li>
                 </ul>
                 <h4 data-i18n="privacy_kept_h">Qué se guarda</h4>
-                <p data-i18n="privacy_kept_p">No hay cookies ni analítica. Tus ajustes, el idioma, los servicios que añadas y los dominios que marques como propios se guardan solo en este navegador; se borran al borrar los datos del sitio. Los informes DMARC y las cabeceras que pegues no salen de tu equipo.</p>
+                <p data-i18n="privacy_kept_p">No hay cookies ni analítica. Tus ajustes, el idioma, el tema visual y los servicios que añadas se guardan solo en este navegador; se borran al borrar los datos del sitio. Los informes DMARC y las cabeceras que pegues no salen de tu equipo.</p>
                 <h4 data-i18n="privacy_contact_h">Contacto</h4>
                 <p data-i18n="privacy_contact_p">Para corregir un dato o preguntar algo, abre una incidencia en <a href="https://github.com/danielsanmartin-lang/Email-Security-Checker/issues" target="_blank" rel="noopener noreferrer">GitHub</a>. Es pública: no incluyas datos personales.</p>
             </div>
@@ -1114,52 +1186,49 @@
 
     <div id="dkim-info-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="dkim-info-title">
         <div class="modal__overlay" id="dkim-info-overlay"></div>
-        <div class="modal__content" style="max-width: 650px;">
+        <div class="modal__content modal__content--md">
             <div class="modal__header">
                 <h3 class="modal__title" id="dkim-info-title" data-i18n="modal_dkim_title">¿Para qué sirve el "Selector DKIM Opcional"?</h3>
-                <button class="modal__close" id="dkim-info-close">
+                <button class="modal__close" id="dkim-info-close" data-i18n-aria-label="close" aria-label="Cerrar">
                     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <line x1="18" y1="6" x2="6" y2="18"></line>
                         <line x1="6" y1="6" x2="18" y2="18"></line>
                     </svg>
                 </button>
             </div>
-            <div class="modal__body"
-                style="font-size: 14px; line-height: 1.6; color: #ffffff;">
-                <h4 style="color: #ffffff; margin-top: 0; margin-bottom: 8px; font-size: 16px;" data-i18n="modal_dkim_q1">¿Qué es un Selector DKIM?</h4>
-                <p style="margin-bottom: 12px;" data-i18n="modal_dkim_p1"><strong>DKIM (DomainKeys Identified Mail)</strong> es una firma digital que valida que un correo realmente salió de tu servidor y no fue falsificado. Para verificar esta firma, los servidores de destino buscan una clave pública en tu DNS. El <em>selector</em> es el nombre o "etiqueta" que identifica a esa clave. Por ejemplo:</p>
-                <ul style="margin-bottom: 16px; padding-left: 20px;">
-                    <li style="margin-bottom: 4px;" data-i18n="modal_dkim_li1">Si usas Google Workspace, tu selector suele ser <code>google</code>.</li>
+            <div class="modal__body score-method">
+                <h4 data-i18n="modal_dkim_q1">¿Qué es un Selector DKIM?</h4>
+                <p data-i18n="modal_dkim_p1"><strong>DKIM (DomainKeys Identified Mail)</strong> es una firma digital que valida que un correo realmente salió de tu servidor y no fue falsificado. Para verificar esta firma, los servidores de destino buscan una clave pública en tu DNS. El <em>selector</em> es el nombre o "etiqueta" que identifica a esa clave. Por ejemplo:</p>
+                <ul>
+                    <li data-i18n="modal_dkim_li1">Si usas Google Workspace, tu selector suele ser <code>google</code>.</li>
                     <li data-i18n="modal_dkim_li2">Si usas Microsoft 365, suele ser <code>selector1</code>.</li>
                 </ul>
-                <p style="margin-bottom: 16px;" data-i18n="modal_dkim_p2">La consulta DNS se realiza buscando <code>[selector]._domainkey.tudominio.com</code>.</p>
+                <p data-i18n="modal_dkim_p2">La consulta DNS se realiza buscando <code>[selector]._domainkey.tudominio.com</code>.</p>
 
-                <h4 style="color: #ffffff; margin-bottom: 8px; font-size: 16px;" data-i18n="modal_dkim_q2">¿Por qué agregamos esta función?</h4>
-                <p style="margin-bottom: 16px;" data-i18n="modal_dkim_p3">Si una empresa usa un selector personalizado (por ejemplo, <code>empresa-key</code> o <code>mkt2026</code>), no hay modo de saberlo y no mostrarán registros DKIM en el reporte.</p>
+                <h4 data-i18n="modal_dkim_q2">¿Por qué agregamos esta función?</h4>
+                <p data-i18n="modal_dkim_p3">Si una empresa usa un selector personalizado (por ejemplo, <code>empresa-key</code> o <code>mkt2026</code>), no hay modo de saberlo y no mostrarán registros DKIM en el reporte.</p>
 
-                <h4 style="color: #ffffff; margin-bottom: 8px; font-size: 16px;" data-i18n="modal_dkim_q3">¿Qué debes poner ahí y qué vas a obtener?</h4>
-                <ul style="margin-bottom: 16px; padding-left: 20px;">
-                    <li style="margin-bottom: 8px;" data-i18n="modal_dkim_li3"><strong>Qué poner:</strong> Si estás auditando una empresa y sabes (a través de las cabeceras de un correo de prueba o documentación técnica) que usan un selector específico, lo escribes ahí. Por ejemplo: <code>mandrill</code>, <code>salesforce</code>, <code>exclaimer</code>, etc.</li>
+                <h4 data-i18n="modal_dkim_q3">¿Qué debes poner ahí y qué vas a obtener?</h4>
+                <ul>
+                    <li data-i18n="modal_dkim_li3"><strong>Qué poner:</strong> Si estás auditando una empresa y sabes (a través de las cabeceras de un correo de prueba o documentación técnica) que usan un selector específico, lo escribes ahí. Por ejemplo: <code>mandrill</code>, <code>salesforce</code>, <code>exclaimer</code>, etc.</li>
                     <li data-i18n="modal_dkim_li4"><strong>Qué vas a obtener:</strong> La herramienta irá a buscar directamente ese registro DNS específico (<code>[tu-selector]._domainkey.empresa.com</code>). Si existe, te mostrará la clave criptográfica pública estructurada en el panel de resultados.</li>
                 </ul>
-                <p style="margin-bottom: 16px;" data-i18n="modal_dkim_p4">Esto te permite auditar y certificar cualquier configuración DKIM de terceros o personalizada, algo esencial en auditorías de seguridad avanzadas.</p>
+                <p data-i18n="modal_dkim_p4">Esto te permite auditar y certificar cualquier configuración DKIM de terceros o personalizada, algo esencial en auditorías de seguridad avanzadas.</p>
 
-                <h4 style="color: #ffffff; margin-bottom: 8px; font-size: 16px;" data-i18n="modal_dkim_q4">Cómo conseguir el dato si fuera necesario:</h4>
-
-                <p style="margin-bottom: 8px;" data-i18n="modal_dkim_p5"><strong>El truco del Email</strong></p>
-                <p style="margin-bottom: 8px;" data-i18n="modal_dkim_p6">Si esa organización te ha enviado algún correo alguna vez —una respuesta, una convocatoria de reunión, un hilo cualquiera—, ya tienes el dato en tu bandeja:</p>
-                <ul style="margin-bottom: 16px; padding-left: 20px;">
-                    <li style="margin-bottom: 4px;" data-i18n="modal_dkim_li5">Abre el correo en Outlook o Gmail.</li>
-                    <li style="margin-bottom: 4px;" data-i18n="modal_dkim_li6">Dale a los tres puntitos y selecciona <em>"Ver original"</em> o <em>"Ver detalles del mensaje"</em>.</li>
-                    <li style="margin-bottom: 4px;" data-i18n="modal_dkim_li7">Busca con <strong>Ctrl + F</strong> (o <strong>Cmd + F</strong>) la palabra <code>dkim</code>.</li>
+                <h4 data-i18n="modal_dkim_q4">Cómo conseguir el dato si fuera necesario:</h4>
+                <p data-i18n="modal_dkim_p5"><strong>El truco del Email</strong></p>
+                <p data-i18n="modal_dkim_p6">Si esa organización te ha enviado algún correo alguna vez —una respuesta, una convocatoria de reunión, un hilo cualquiera—, ya tienes el dato en tu bandeja:</p>
+                <ul>
+                    <li data-i18n="modal_dkim_li5">Abre el correo en Outlook o Gmail.</li>
+                    <li data-i18n="modal_dkim_li6">Dale a los tres puntitos y selecciona <em>"Ver original"</em> o <em>"Ver detalles del mensaje"</em>.</li>
+                    <li data-i18n="modal_dkim_li7">Busca con <strong>Ctrl + F</strong> (o <strong>Cmd + F</strong>) la palabra <code>dkim</code>.</li>
                     <li data-i18n="modal_dkim_li8">Verás una línea que dice algo como <code>s=selector1</code> o <code>s=google</code>. ¡Ese valor después de la <code>s=</code> es el selector! Lo copias, lo pegas en tu herramienta y listo.</li>
                 </ul>
 
-
-                <h4 style="color: #ffffff; margin-bottom: 8px; font-size: 16px;" data-i18n="modal_dkim_q5">¿Y si lo dejas en blanco?</h4>
-                <p style="margin-bottom: 8px;" data-i18n="modal_dkim_p9"><strong>¡No pasa nada!</strong> De hecho, el 90% de las veces lo vas a dejar vacío.</p>
-                <p style="margin-bottom: 0;" data-i18n="modal_dkim_p10">Si lo dejas en blanco, la herramienta utiliza de forma invisible un "escáner automático" que prueba los selectores más comunes del mercado (como los de Microsoft 365, Google Workspace o Mailchimp).</p>
+                <h4 data-i18n="modal_dkim_q5">¿Y si lo dejas en blanco?</h4>
+                <p data-i18n="modal_dkim_p9"><strong>¡No pasa nada!</strong> De hecho, el 90% de las veces lo vas a dejar vacío.</p>
+                <p data-i18n="modal_dkim_p10">Si lo dejas en blanco, la herramienta utiliza de forma invisible un "escáner automático" que prueba los selectores más comunes del mercado (como los de Microsoft 365, Google Workspace o Mailchimp).</p>
             </div>
         </div>
     </div>

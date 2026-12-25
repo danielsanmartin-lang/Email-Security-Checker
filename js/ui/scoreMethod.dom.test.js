@@ -128,7 +128,7 @@ describe('panel de dominios parecidos', () => {
         const text = (tr) => tr.textContent.replace(/\s+/g, ' ').trim();
         const rows = [...body.querySelectorAll(':scope > .lookalike-table-wrap tbody tr')].map(text);
         // Sin `age` ni `cert`, las columnas de registro y certificado quedan en "—".
-        expect(rows[0]).toBe('acme-es.com País en el nombre mail.evil.example (+1) Bajo Recibe correo en un servidor propio o no reconocido · Sin SPF: lo que envíe no pasará la autenticación Es nuestro — —');
+        expect(rows[0]).toBe('acme-es.com País en el nombre mail.evil.example (+1) Bajo Recibe correo en un servidor propio o no reconocido · Sin SPF: lo que envíe no pasará la autenticación — —');
         expect(rows[1]).toContain('Propio');
         // Los registrados sin MX van plegados aparte, solo con dominio y técnica.
         const folded = body.querySelector('details.lookalike-more');
@@ -299,17 +299,18 @@ describe('panel de dominios parecidos', () => {
             expect(document.querySelector('#lookalike-body .lookalike-alert').textContent).toContain('<img src=x');
         });
 
-        it('cada ajeno se puede marcar como propio; lo que la app ya reconoce, no', () => {
-            const data = sample();
-            data.found[1].markedOwn = true;
-            renderLookalikes(data);
-            const btn = (d) => rows().find(tr => tr.cells[0].textContent === d).querySelector('[data-own-lookalike]');
-            expect(btn('acme.online').textContent).toBe('No es nuestro');
-            expect(btn('amce.app').textContent).toBe('Es nuestro');
-            expect(btn('amce.app').getAttribute('aria-label')).toBe('Marcar amce.app como dominio propio');
-            expect(btn('acmeapp.com')).toBeNull();
-            expect(document.getElementById('lookalike-badge').textContent).toBe('1 a vigilar');
-            expect(document.querySelector('#lookalike-body .lookalike-alert')).toBeNull();
+        it('no muestra el botón manual «Es nuestro» y avisa si un parecido propio está abierto a suplantación', () => {
+            renderLookalikes({
+                checked: 5,
+                unresolved: 0,
+                found: [
+                    { domain: 'acme.net', technique: 'tld', mx: ['mx.acme.es'], spf: 'v=spf1 -all', dmarc: 'v=DMARC1; p=reject', ns: [], kind: 'own', ownReason: 'ns' },
+                    { domain: 'acme.org', technique: 'tld', mx: ['mx.acme.es'], spf: 'v=spf1 include:_spf.google.com ~all', dmarc: null, ns: [], kind: 'own', ownReason: 'ns' }
+                ]
+            });
+            expect(document.querySelector('[data-own-lookalike]')).toBeNull();
+            expect(document.getElementById('lookalike-body').textContent).toContain('Bloqueado defensivamente');
+            expect(document.getElementById('lookalike-body').textContent).toContain('Sin DMARC en enforcement');
         });
 
         it('mientras llega la fecha de registro, "evaluando" y la insignia espera', () => {

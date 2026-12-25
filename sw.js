@@ -12,7 +12,7 @@
  * de caché sin preguntar a la red. Sin construir (desarrollo local), los ficheros no
  * llevan hash y van a la red primero, como siempre.
  */
-const SW_VERSION = 'v5.7.0';
+const SW_VERSION = 'v5.8.0';
 
 // Los rellena scripts/build.mjs en cada despliegue: un número de secuencia (para ordenar
 // las generaciones de caché) y la lista de ficheros publicados. En desarrollo quedan así.
@@ -29,7 +29,7 @@ const CACHE = `${CACHE_PREFIX}${BUILD_SEQ}-${SW_VERSION}-${BUILD_HASH}`;
 // lo mínimo (los módulos ES se cachean sobre la marcha).
 const SHELL = PRECACHE.length
     ? ['./', ...PRECACHE]
-    : ['./', './index.html', './css/style.css', './css/fonts/outfit-latin.woff2', './css/fonts/jetbrains-mono-latin.woff2', './manifest.webmanifest', './icon.svg'];
+    : ['./', './index.html', './css/style.css', './css/fonts/outfit-latin.woff2', './css/fonts/jetbrains-mono-latin.woff2', './manifest.webmanifest', './icon.svg', './apple-touch-icon.png'];
 
 // Nombre con el hash de contenido que pone esbuild (8 caracteres en mayúsculas y cifras).
 const HASHED = /-[A-Z0-9]{8}\.(?:js|css)$/;

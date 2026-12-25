@@ -216,6 +216,7 @@ export function dmarcPolicySummary(result, t) {
 export function mtaStsState(result) {
     const m = result.mtaSts;
     if (!m) return 'not_configured';
+    if (m.multiple) return 'multiple';
     const p = m.policy || {};
     if (p.valid) return 'enforced';
     if (p.validationReason === 'fetch_failed') return 'unreachable';
@@ -236,9 +237,33 @@ export const MTA_STS_STATE_VIEW = {
     unreachable: { tone: 'neutral', color: '#64748b', key: 'adv_mta_sts_unreachable' },
     not_fetched: { tone: 'neutral', color: '#64748b', key: 'adv_mta_sts_not_fetched' },
     host_missing: { tone: 'danger', color: '#dc2626', key: 'adv_mta_sts_host_missing' },
+    multiple: { tone: 'danger', color: '#dc2626', key: 'adv_mta_sts_multiple' },
     invalid: { tone: 'danger', color: '#dc2626', key: 'adv_mta_sts_policy_invalid' },
     not_configured: { tone: 'neutral', color: '#64748b', key: 'adv_mta_sts_not_configured' }
 };
+
+/**
+ * Formatea un TTL DNS (en segundos) en una etiqueta breve y legible (p. ej. "5m", "1h", "1d").
+ * Devuelve null si el TTL no está disponible.
+ */
+export function formatTtl(ttl) {
+    if (typeof ttl !== 'number' || !Number.isFinite(ttl) || ttl < 0) return null;
+    const s = Math.round(ttl);
+    if (s < 60) return `${s}s`;
+    if (s < 3600) {
+        const m = Math.floor(s / 60);
+        const rem = s % 60;
+        return rem === 0 ? `${m}m` : `${m}m ${rem}s`;
+    }
+    if (s < 86400) {
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        return m === 0 ? `${h}h` : `${h}h ${m}m`;
+    }
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    return h === 0 ? `${d}d` : `${d}d ${h}h`;
+}
 
 /**
  * Estado DNSSEC: 'validated' (firmada y la cadena valida), 'unvalidated' (hay DNSKEY pero
@@ -442,9 +467,10 @@ export function lookalikeRiskView(f, t, locale = 'es-ES') {
     const reasonText = (r) => {
         switch (r.key) {
             case 'own': return t.lookalike_own_hint;
-            case 'own_marked': return t.lookalike_own_marked_hint;
             case 'own_dmarc': return t.lookalike_own_dmarc_hint;
             case 'own_txt': return t.lookalike_own_txt_hint;
+            case 'own_locked': return t.lookalike_own_locked_hint;
+            case 'own_spoofable': return t.lookalike_own_spoofable_hint;
             case 'new': return fillVars(t.risk_reason_new, { ago: daysAgoText(t, r.days) });
             case 'cert_new': return fillVars(t.risk_reason_cert_new, { ago: daysAgoText(t, r.days) });
             case 'first_cert': return fillVars(t.risk_reason_first_cert, { ago: daysAgoText(t, r.days) });
@@ -584,7 +610,7 @@ export function mxNetworkView(mxHost, result) {
                 ip,
                 asn: intel ? intel.asn : null,
                 asName: intel ? intel.asName : null,
-                country: intel ? intel.country : null
+                country: intel ? (intel.cc || intel.country || null) : null
             };
         }),
         cname: (details && details.cname) || null,
@@ -598,13 +624,30 @@ export function mxNetworkView(mxHost, result) {
  */
 export function findingTargetPanel(findingKey) {
     const key = String(findingKey || '');
-    if (key.startsWith('finding_spf') || key.includes('spf_')) return 'panel-spf';
-    if (key.startsWith('finding_dmarc') || key === 'finding_enforcement_ready') return key.includes('rua') || key.includes('external_auth') ? 'panel-dmarc-reporting' : 'panel-dmarc';
-    if (key.startsWith('finding_dkim')) return 'panel-dkim';
+    if (key.startsWith('finding_spf') || key.includes('spf_') || key.startsWith('finding_sender_surface')) return 'panel-spf';
+    if (key.startsWith('finding_dmarc') || key === 'finding_enforcement_ready') {
+        return key.startsWith('finding_dmarc_reporting')
+            || key === 'finding_dmarc_ruf_only'
+            || key.includes('rua')
+            || key.includes('external_auth')
+            ? 'panel-dmarc-reporting'
+            : 'panel-dmarc';
+    }
+    if (key.startsWith('finding_dkim') || key === 'finding_dns_zone_servfail') return 'panel-dkim';
     if (key.startsWith('finding_bimi')) return 'panel-bimi';
     if (key.startsWith('finding_mx') || key === 'finding_null_mx') return 'panel-mx';
-    if (key.startsWith('finding_inbound') || key.startsWith('finding_gateway')) return 'panel-security';
-    if (key.startsWith('finding_mta_sts') || key.startsWith('finding_tlsrpt') || key.startsWith('finding_dane') || key.startsWith('finding_dnssec') || key.startsWith('finding_srv')) return 'panel-advanced-dns';
+    if (key.startsWith('finding_filter') || key.startsWith('finding_inbound') || key.startsWith('finding_gateway')) return 'panel-security';
+    if (
+        key.startsWith('finding_mta_sts')
+        || key.startsWith('finding_tls_rpt')
+        || key.startsWith('finding_tlsrpt')
+        || key.startsWith('finding_dane')
+        || key.startsWith('finding_dnssec')
+        || key.startsWith('finding_srv')
+        || key === 'finding_transport_not_applicable'
+    ) {
+        return 'panel-advanced-dns';
+    }
     return null;
 }
 

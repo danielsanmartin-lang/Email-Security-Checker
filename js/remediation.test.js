@@ -162,6 +162,15 @@ describe('buildRemediation: SPF', () => {
         const fix = buildRemediation(result({ spf, spfTree, spfLookups: 14 }), 'acme.com', { now: NOW }).find(r => r.id === 'spf_fix');
         expect(keys(fix)).toEqual(['rem_spf_flatten_partial']);
     });
+
+    it('limpia ptr, include duplicados y mecanismos inalcanzables situados tras all', () => {
+        const spf = 'v=spf1 ptr include:_spf.google.com include:_spf.google.com -all include:dead.example ~all';
+        const fix = buildRemediation(result({ spf, spfLookups: 4 }), 'acme.com', { now: NOW }).find(r => r.id === 'spf_fix');
+        expect(fix.value).toBe('v=spf1 include:_spf.google.com -all');
+        expect(keys(fix)).toEqual(['rem_spf_ptr', 'rem_spf_after_all', 'rem_spf_dupes']);
+        expect(fix.notes.find(n => n.key === 'rem_spf_after_all').vars.terms).toContain('include:dead.example');
+        expect(fix.notes.find(n => n.key === 'rem_spf_dupes').vars.targets).toBe('_spf.google.com');
+    });
 });
 
 describe('splitTxt', () => {
@@ -177,6 +186,25 @@ describe('splitTxt', () => {
         expect(chunks.length).toBeGreaterThan(1);
         expect(chunks.every(c => c.length <= 255)).toBe(true);
         expect(chunks.join('')).toBe(long);
+    });
+
+    it('no emite trozos de 256 octetos cuando un fragmento intermedio suma exactamente 255 antes del espacio final', () => {
+        // 'v=spf1 ' (7) + 248 = 255 exactos antes de ' -all': añadir el espacio de separación
+        // al cerrar el trozo produciría 256 octetos si no se reserva ese octeto.
+        const boundary = `v=spf1 ${'a'.repeat(248)} -all`;
+        const { value, split } = splitTxt(boundary);
+        expect(split).toBe(true);
+        const chunks = [...value.matchAll(/"([^"]*)"/g)].map(m => m[1]);
+        expect(chunks.every(c => c.length <= 255)).toBe(true);
+        expect(chunks.join('')).toBe(boundary);
+
+        // Incluso un único mecanismo sin espacios de 255 caracteres seguido de otro token
+        // nunca supera los 255 octetos por cadena.
+        const oversizedToken = `v=spf1 ${'b'.repeat(255)} -all`;
+        const res2 = splitTxt(oversizedToken);
+        const chunks2 = [...res2.value.matchAll(/"([^"]*)"/g)].map(m => m[1]);
+        expect(chunks2.every(c => c.length <= 255)).toBe(true);
+        expect(chunks2.join('')).toBe(oversizedToken);
     });
 });
 

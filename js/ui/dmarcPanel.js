@@ -6,7 +6,7 @@ import { identifyDMARCReporter } from '../analyzer.js';
 import { translations } from '../i18n.js';
 import { getLanguage } from '../lang.js';
 import { lowerPolicy } from '../dmarc.js';
-import { spoofingView } from '../viewmodel.js';
+import { spoofingView, formatTtl } from '../viewmodel.js';
 
 // Clase de color según la dureza de la política (p / sp / np comparten escala).
 function policyClass(value) {
@@ -95,6 +95,25 @@ export function spoofingCard(result, domain, t) {
     </div>`;
 }
 
+function syncDmarcTtlBadge(ttl) {
+    const panel = document.getElementById('panel-dmarc');
+    const header = panel && panel.querySelector('.panel__header');
+    if (!header) return;
+    let chip = header.querySelector('.panel-ttl-badge');
+    const text = formatTtl(ttl);
+    if (!text) {
+        if (chip) chip.remove();
+        return;
+    }
+    if (!chip) {
+        chip = document.createElement('span');
+        chip.className = 'ttl-badge panel-ttl-badge';
+        header.appendChild(chip);
+    }
+    chip.title = `TTL: ${ttl} s`;
+    chip.textContent = `TTL ${text}`;
+}
+
 function syncDmarcCopyBtn(value, t) {
     const panel = document.getElementById('panel-dmarc');
     const header = panel && panel.querySelector('.panel__header');
@@ -126,9 +145,11 @@ export function renderDmarcPanel(result, domain = '') {
         } else {
             dmarcRawEl.textContent = result.dmarcRaw;
         }
+        syncDmarcTtlBadge(result.dmarcData.ttl);
         syncDmarcCopyBtn(result.dmarcRaw, t);
     } else {
         dmarcRawEl.textContent = t.no_dmarc_record;
+        syncDmarcTtlBadge(null);
         syncDmarcCopyBtn(null, t);
     }
 

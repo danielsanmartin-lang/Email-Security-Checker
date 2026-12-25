@@ -2,7 +2,7 @@
 // Panel de DNS avanzado: MTA-STS (incluida la cobertura de los MX), TLS-RPT, DNSSEC,
 // DANE, SRV, proveedor de DNS y tokens de verificación TXT.
 import { html, raw } from '../utils.js';
-import { mtaStsState, MTA_STS_STATE_VIEW, dnssecState, daneHostView } from '../viewmodel.js';
+import { mtaStsState, MTA_STS_STATE_VIEW, dnssecState, daneHostView, formatTtl } from '../viewmodel.js';
 
 export function renderAdvancedDNS(result, lang, t) {
     const body = document.getElementById('advanced-dns-body');
@@ -21,19 +21,23 @@ export function renderAdvancedDNS(result, lang, t) {
     const mtaBadgeClass = `badge--${mtaView.tone}`;
     const mtaBadgeText = t[mtaView.key];
 
+    const mtaTtl = result.mtaSts ? formatTtl(result.mtaSts.ttl) : null;
     out += '<div class="advanced-dns-section">';
     out += html`<div class="advanced-dns-section__header">
-        <h4 class="advanced-dns-section__title">${t.adv_mta_sts_title}</h4>
+        <h4 class="advanced-dns-section__title">${t.adv_mta_sts_title}${mtaTtl ? html` <span class="ttl-badge" title="TTL: ${String(result.mtaSts.ttl)} s">TTL ${mtaTtl}</span>` : raw('')}</h4>
         <span class="advanced-dns-section__badge ${mtaBadgeClass}">${mtaBadgeText}</span>
     </div>`;
     if (result.mtaSts) {
         const policy = result.mtaSts.policy || {};
+        const mtaRawHtml = result.mtaSts.multiple && Array.isArray(result.mtaSts.records)
+            ? html`${result.mtaSts.records.map(r => html`<div class="record-duplicate">${r}</div>`)}`
+            : html`${result.mtaSts.record}`;
         out += html`<div class="advanced-dns-section__body">
             <div class="info-block">
                 <div class="info-block__label">${t.adv_mta_sts_id}</div>
                 <div class="info-block__value" style="font-family:'JetBrains Mono',monospace;font-size:13px;">${result.mtaSts.id || '—'}</div>
             </div>
-            <div class="panel__raw-record" style="margin-top:8px;font-size:12px;">${result.mtaSts.record}</div>`;
+            <div class="panel__raw-record" style="margin-top:8px;font-size:12px;">${mtaRawHtml}</div>`;
         if (policy.url) {
             out += html`<div class="info-block" style="margin-top:12px;">
                 <div class="info-block__label">${t.adv_mta_sts_policy_url}</div>
@@ -74,13 +78,20 @@ export function renderAdvancedDNS(result, lang, t) {
     out += '</div>';
 
     // === TLS-RPT ===
+    const tlsTtl = result.tlsRpt ? formatTtl(result.tlsRpt.ttl) : null;
+    const tlsMultiple = !!(result.tlsRpt && result.tlsRpt.multiple);
+    const tlsBadgeCls = !result.tlsRpt ? 'badge--neutral' : tlsMultiple ? 'badge--danger' : 'badge--success';
+    const tlsBadgeTxt = !result.tlsRpt ? t.adv_tls_rpt_not_configured : tlsMultiple ? t.adv_tls_rpt_multiple : t.adv_tls_rpt_configured;
     out += '<div class="advanced-dns-section">';
     out += html`<div class="advanced-dns-section__header">
-        <h4 class="advanced-dns-section__title">${t.adv_tls_rpt_title}</h4>
-        <span class="advanced-dns-section__badge ${result.tlsRpt ? 'badge--success' : 'badge--neutral'}">${result.tlsRpt ? t.adv_tls_rpt_configured : t.adv_tls_rpt_not_configured}</span>
+        <h4 class="advanced-dns-section__title">${t.adv_tls_rpt_title}${tlsTtl ? html` <span class="ttl-badge" title="TTL: ${String(result.tlsRpt.ttl)} s">TTL ${tlsTtl}</span>` : raw('')}</h4>
+        <span class="advanced-dns-section__badge ${tlsBadgeCls}">${tlsBadgeTxt}</span>
     </div>`;
     if (result.tlsRpt) {
-        let tlsBody = html`<div class="panel__raw-record" style="font-size:12px;margin-bottom:8px;">${result.tlsRpt.record}</div>`;
+        const tlsRawHtml = tlsMultiple && Array.isArray(result.tlsRpt.records)
+            ? html`${result.tlsRpt.records.map(r => html`<div class="record-duplicate">${r}</div>`)}`
+            : html`${result.tlsRpt.record}`;
+        let tlsBody = html`<div class="panel__raw-record" style="font-size:12px;margin-bottom:8px;">${tlsRawHtml}</div>`;
         if (result.tlsrptReporters && result.tlsrptReporters.length > 0) {
             tlsBody += html`<div style="display:flex;flex-direction:column;gap:6px;">`;
             for (const r of result.tlsrptReporters) {

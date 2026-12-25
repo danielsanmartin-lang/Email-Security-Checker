@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // Construye la versión que se publica, en dist/.
 //
 // Uso:  node scripts/build.mjs        (o npm run build)
@@ -17,7 +16,7 @@
 //   · sw.js recibe la lista de ficheros publicados y una secuencia de generación.
 // Cualquier marcador que falte hace fallar la construcción: mejor un despliegue roto
 // en CI que una app rota en producción.
-import { build } from 'esbuild';
+import { build, transform } from 'esbuild';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
@@ -87,13 +86,15 @@ export async function buildSite({ outDir = join(ROOT, 'dist'), logLevel = 'warni
     // Lo que la entrada importa de forma estática se descarga seguro: se precarga.
     const preload = outputs[entryKey].imports.filter(i => i.kind === 'import-statement').map(i => rel(i.path));
 
-    // --- CSS (las fuentes van por ruta relativa: el CSS se queda en css/) ---
-    const cssSource = await readFile(join(ROOT, 'css/style.css'));
+    // --- CSS (minificado con esbuild; las fuentes van por ruta relativa en css/) ---
+    const cssRaw = await readFile(join(ROOT, 'css/style.css'), 'utf8');
+    const cssMin = (await transform(cssRaw, { loader: 'css', minify: true, charset: 'utf8', legalComments: 'none' })).code;
+    const cssSource = Buffer.from(cssMin, 'utf8');
     const css = `css/style-${shortHash(cssSource)}.css`;
     await mkdir(join(outDir, 'css'), { recursive: true });
     await writeFile(join(outDir, css), cssSource);
     await cp(join(ROOT, 'css/fonts'), join(outDir, 'css/fonts'), { recursive: true });
-    for (const f of ['manifest.webmanifest', 'icon.svg']) await cp(join(ROOT, f), join(outDir, f));
+    for (const f of ['manifest.webmanifest', 'icon.svg', 'apple-touch-icon.png']) await cp(join(ROOT, f), join(outDir, f));
 
     // --- index.html ---
     let html = await readFile(join(ROOT, 'index.html'), 'utf8');
