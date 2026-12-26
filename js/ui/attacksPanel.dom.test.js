@@ -74,8 +74,18 @@ describe('panel de posibles ataques', () => {
     });
 
     it('existe en los tres idiomas', () => {
-        const r = result(null, { txtVerifications: [{ name: 'Zoom' }, { name: 'Slack' }] });
+        const r = analyze(
+            [{ priority: 10, host: 'mxa.pphosted.com' }, { priority: 20, host: 'acme-com.mail.protection.outlook.com' }],
+            'v=spf1 -all',
+            null,
+            { domain: 'acme.com', txtVerifications: [{ name: 'Zoom' }, { name: 'Slack' }, { name: 'ServiceNow' }, { name: 'Workday' }, { name: 'GitHub' }] }
+        );
+        r.spfLookups = 12;
         r.identity = okta();
+        r.mailSubdomains = {
+            ctNames: 2, checked: 2, unresolved: 0,
+            found: [{ name: 'shop.acme.com', sends: false, receives: false, cname: 'acme.myshopify.com', danglingCname: true, takeoverProvider: 'Shopify' }]
+        };
         for (const lang of ['es', 'en', 'de']) {
             const v = attacksView(r, 'acme.com', translations[lang], lang);
             for (const it of v.items) {

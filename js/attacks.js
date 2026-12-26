@@ -44,10 +44,42 @@ export const LURES = [
     { id: 'lure_fileshare', services: [['Dropbox', 'Dropbox'], ['Box', 'Box']] },
     { id: 'lure_atlassian', services: [['Atlassian', 'Atlassian']] },
     { id: 'lure_meeting', services: [['Zoom', 'Zoom'], ['Cisco Webex', 'Webex'], ['Cisco Webex / Control Hub (verificación de dominio)', 'Webex']] },
-    { id: 'lure_collab', services: [['Slack', 'Slack'], ['Notion', 'Notion'], ['Miro', 'Miro'], ['Smartsheet', 'Smartsheet']] }
+    { id: 'lure_collab', services: [['Slack', 'Slack'], ['Notion', 'Notion'], ['Miro', 'Miro'], ['Smartsheet', 'Smartsheet'], ['Asana', 'Asana'], ['monday.com', 'monday.com'], ['Airtable', 'Airtable'], ['Linear', 'Linear'], ['Figma', 'Figma']] },
+    { id: 'lure_itsm', services: [['ServiceNow', 'ServiceNow'], ['Zendesk', 'Zendesk'], ['Freshworks', 'Freshworks'], ['Intercom', 'Intercom']] },
+    { id: 'lure_hr', services: [['Workday', 'Workday']] },
+    { id: 'lure_devops', services: [['GitHub', 'GitHub'], ['GitLab', 'GitLab'], ['Datadog', 'Datadog'], ['Sentry', 'Sentry'], ['PagerDuty', 'PagerDuty']] }
 ];
 
 const RANK = { high: 0, medium: 1 };
+
+function collectTreePermErrors(tree, acc = { noRecord: [], voids: [] }) {
+    if (!tree || !Array.isArray(tree.children)) return acc;
+    for (const child of tree.children) {
+        if (child.void === true) acc.voids.push(child.target || child.type);
+        if (child.tree) {
+            if (child.tree.error === 'no_spf_record' && child.target) acc.noRecord.push(child.target);
+            collectTreePermErrors(child.tree, acc);
+        }
+    }
+    return acc;
+}
+
+function detectSpfPermError(result) {
+    if (!result || result.spfUnavailable) return null;
+    if (result.spfData && result.spfData.multiple) return { reason: 'multiple', vars: {} };
+    if ((result.spfEntries || []).some(e => e.type === 'unknown')) return { reason: 'syntax', vars: {} };
+    const issues = collectTreePermErrors(result.spfTree);
+    if (issues.noRecord.length > 0) {
+        return { reason: 'broken', vars: { targets: [...new Set(issues.noRecord)].slice(0, 3) } };
+    }
+    if (issues.voids.length > 2) {
+        return { reason: 'voids', vars: { count: issues.voids.length } };
+    }
+    if (typeof result.spfLookups === 'number' && result.spfLookups > 10) {
+        return { reason: 'lookups', vars: { lookups: result.spfLookups } };
+    }
+    return null;
+}
 
 function identityAttack(result) {
     const identity = result.identity || null;
@@ -94,6 +126,58 @@ export function assessLikelyAttacks(result) {
             level: spoof.level,
             vars: {},
             evidence: [{ key: `dmarc_${spoof.state}`, vars: spoof.pct != null ? { pct: spoof.pct } : {} }]
+        });
+    }
+
+    // 1b. Bypass del filtro perimetral (SEG): MX secundario que esquiva Proofpoint/Mimecast…
+    const inbound = result.inboundFilter;
+    if (inbound && inbound.state === 'reinforced' && Array.isArray(inbound.bypassMx) && inbound.bypassMx.length > 0) {
+        const hosts = inbound.bypassMx.slice(0, 3);
+        const vendors = (inbound.segVendors && inbound.segVendors.length) ? inbound.segVendors : ['SEG'];
+        items.push({
+            id: 'seg_bypass',
+            level: 'high',
+            vars: { hosts, vendors },
+            evidence: [{ key: 'seg_bypass', vars: { hosts, vendors } }]
+        });
+    }
+
+    // 1c. Secuestro de subdominio confirmado (CNAME colgante con NXDOMAIN hacia un proveedor
+    // reclamable conocido en TAKEOVER_PATTERNS). Se omiten delegaciones wildcard_saas y CNAMEs
+    // huérfanos a hosts no reclamables (p. ej. AWS ALB o tenants internos) para evitar falsas alarmas.
+    const ms = result.mailSubdomains;
+    if (ms && Array.isArray(ms.found)) {
+        const takeovers = ms.found.filter(f => f && f.danglingCname === true && Boolean(f.takeoverProvider));
+        if (takeovers.length > 0) {
+            items.push({
+                id: 'subdomain_takeover',
+                level: 'high',
+                vars: { subdomains: takeovers.slice(0, 3).map(f => f.name) },
+                evidence: [{ key: 'subdomain_takeover', vars: { n: takeovers.length, targets: takeovers.slice(0, 3).map(f => f.cname || f.name) } }]
+            });
+        }
+        // Subdominios concretos con correo y DMARC propio en p=none (cuando el raíz sí protege).
+        if (spoof.level !== 'high' && spoof.level !== 'medium') {
+            const openSubs = ms.found.filter(f => f && (f.sends || f.receives) && f.spoofable === true);
+            if (openSubs.length > 0) {
+                items.push({
+                    id: 'spoof_mail_subdomain',
+                    level: 'medium',
+                    vars: { subdomains: openSubs.slice(0, 3).map(f => f.name) },
+                    evidence: [{ key: 'mailsub_spoofable', vars: { n: openSubs.length } }]
+                });
+            }
+        }
+    }
+
+    // 1d. SPF roto (PermError): impide validar el SPF y degrada autenticación/entregabilidad.
+    const spfPerm = detectSpfPermError(result);
+    if (spfPerm) {
+        items.push({
+            id: 'spf_permerror',
+            level: 'medium',
+            vars: spfPerm.vars,
+            evidence: [{ key: `spf_permerror_${spfPerm.reason}`, vars: spfPerm.vars }]
         });
     }
 

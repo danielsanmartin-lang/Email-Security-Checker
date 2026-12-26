@@ -3,11 +3,11 @@
 // puntúa. Vive aparte de app.js (que pinta) para poder ejecutarse también fuera del
 // navegador, por ejemplo en la calibración de las letras (scripts/calibrate.mjs).
 import { getMX, getSPF, discoverDmarcPolicy, getDKIM, getBIMI, getSPFLookupTree, getHostNetworkInfo, checkRBL, getAllTXT, getMTASTS, getTLSRPT, getNS, getSRV, getDANE, getDNSSEC, checkDMARCExternalAuth, checkDomainExists, getAutodiscover, getIpIntel, getDkimSelectorChain, checkLookalikes, checkMailSubdomains, getEntraTenant, getIdentityRealm, COMMON_DKIM_SELECTORS, discoverDKIMSelectors } from './api.js';
-import { analyze, calculateScoreAndFindings, identifyTXTVerifications, identifyNSProvider, analyzeTLSRPT, reclassifyMailHosting } from './analyzer.js';
+import { analyze, calculateScoreAndFindings, identifyTXTVerifications, identifyNSProvider, analyzeTLSRPT, reclassifyMailHosting, isVerificationMx } from './analyzer.js';
 import { KB } from './knowledge.js';
 import { generateLookalikes, extractDmarcReportAddrs, extractVerificationTokens } from './lookalike.js';
 import { getCtNames, markLookalikeCertChecks, checkLookalikeCerts } from './ct.js';
-import { markLookalikeAgeChecks, checkLookalikeAges } from './rdap.js';
+import { markLookalikeAgeChecks, checkLookalikeAges, getDomainRdap } from './rdap.js';
 import { selectMailSubdomains } from './mailSubdomains.js';
 import { getSettings } from './settings.js';
 import { extractRootDomain, abortError, isAbortError, swallow } from './utils.js';
@@ -115,10 +115,13 @@ export async function performAnalysis(domain, dkimSelector = null, { onStep = ()
         });
 
     // ===== Lo que depende del MX =====
+    // Los MX de verificación (*.msv1.invalid…) no enrutan correo: se excluyen de DANE,
+    // resolución de IP y RBL para no generar falsos "no resuelve" ni gastar huecos.
     const mxListP = mxP.then(mx => mx, () => []);
-    const daneP = mxListP.then(mx => getDANE(mx.map(r => r.host), opts));
-    // IPs e info de red de los MX (como mucho 3): las usan RBL, el panel MX y el perfil de IPs.
-    const mxIpsP = mxListP.then(mx => Promise.all(mx.slice(0, 3).map(async (r) => ({ host: r.host, ...(await getHostNetworkInfo(r.host, opts)) }))));
+    const routableMxP = mxListP.then(mx => mx.filter(r => !isVerificationMx(r.host, domain)));
+    const daneP = routableMxP.then(mx => getDANE(mx.map(r => r.host), opts));
+    // IPs e info de red de los MX enrutables (como mucho 3): las usan RBL, el panel MX y el perfil de IPs.
+    const mxIpsP = routableMxP.then(mx => Promise.all(mx.slice(0, 3).map(async (r) => ({ host: r.host, ...(await getHostNetworkInfo(r.host, opts)) }))));
     const RBL_LISTS = KB.rbl_lists || ['bl.spamcop.net', 'dnsbl.dronebl.org'];
     const rblP = mxIpsP.then(list => Promise.all(list.map(async ({ host, ips }) => {
         // Una comprobación por lista RBL: marcada como listada si CUALQUIER IP del host
@@ -206,7 +209,7 @@ export async function performAnalysis(domain, dkimSelector = null, { onStep = ()
                 : (dmarc && dmarc.record ? [dmarc.record] : []);
             const lookalike = await checkLookalikes(generateLookalikes(baseDomain), {
                 domain: baseDomain,
-                mx: mx.map(r => r.host),
+                mx: mx.filter(r => !isVerificationMx(r.host, baseDomain)).map(r => r.host),
                 ns,
                 dmarcAddrs: extractDmarcReportAddrs(dmarcRecs),
                 txtTokens: extractVerificationTokens(txt)
@@ -235,6 +238,18 @@ export async function performAnalysis(domain, dkimSelector = null, { onStep = ()
             if (!isAbortError(err)) console.warn('Lookalike registration check failed:', err);
             return null;
         });
+
+    // Contexto RDAP del dominio principal (registrador, antigüedad y vencimiento):
+    // consulta solo a IANA + registro del TLD, nunca al dominio auditado.
+    const domainRdapPromise = background
+        ? dmarcP.catch(() => null).then((dmarc) => {
+            const baseDomain = (dmarc && dmarc.orgDomain) || extractRootDomain(domain);
+            return getDomainRdap(baseDomain, opts);
+        }).catch((err) => {
+            if (!isAbortError(err)) console.warn('Domain RDAP lookup failed:', err);
+            return null;
+        })
+        : Promise.resolve(null);
 
     // Nada de lo lanzado puede quedar como "unhandled rejection" mientras se espera a la
     // existencia del dominio: cada promesa se consume más abajo, pero no todavía.
@@ -361,7 +376,7 @@ export async function performAnalysis(domain, dkimSelector = null, { onStep = ()
     // y le quitarían huecos.
     if (!background) {
         const none = Promise.resolve(null);
-        return { result, awarenessPromise: none, lookalikePromise, lookalikeCertsPromise, lookalikeAgesPromise, mailSubdomainsPromise: none, mailHostingPromise: none };
+        return { result, awarenessPromise: none, lookalikePromise, lookalikeCertsPromise, lookalikeAgesPromise, mailSubdomainsPromise: none, mailHostingPromise: none, domainRdapPromise: none };
     }
     onStep('step-awareness', 'active');
     // Se le pasa el árbol SPF ya resuelto: así el PermError del panel de awareness sale
@@ -395,5 +410,5 @@ export async function performAnalysis(domain, dkimSelector = null, { onStep = ()
             return null;
         });
 
-    return { result, awarenessPromise, lookalikePromise, lookalikeCertsPromise, lookalikeAgesPromise, mailSubdomainsPromise, mailHostingPromise };
+    return { result, awarenessPromise, lookalikePromise, lookalikeCertsPromise, lookalikeAgesPromise, mailSubdomainsPromise, mailHostingPromise, domainRdapPromise };
 }

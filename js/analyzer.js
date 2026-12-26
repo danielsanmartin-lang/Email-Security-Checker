@@ -26,24 +26,30 @@ export function identifyMX(host, domain, orgDomain = null) {
     const firstLabel = h.split('.')[0];
     const labels = h.split('.');
     for (const entry of KB.mx) {
+        if (Array.isArray(entry.hostSuffix) && !entry.hostSuffix.some(s => h.endsWith(s))) {
+            continue;
+        }
         const p = entry.pattern.toLowerCase();
+        let matched = false;
         if (entry.matchType === 'hostname_prefix') {
             // Exige fin de etiqueta, dígito o guion tras el prefijo para no confundir
             // hostnames como "esade.empresa.es" o "smglobal.empresa.com" con "esa"/"smg".
-            if (firstLabel === p || (firstLabel.startsWith(p) && /^[\d-]/.test(firstLabel.slice(p.length)))) {
-                return entry;
-            }
+            matched = firstLabel === p || (firstLabel.startsWith(p) && /^[\d-]/.test(firstLabel.slice(p.length)));
         } else if (entry.matchType === 'suffix') {
             // Sufijo exacto: '.mx.microsoft' casa con 'acme-com.l-v1.mx.microsoft' pero no
             // con 'mx.microsoft.com'.
-            if (h.endsWith(p)) return entry;
+            matched = h.endsWith(p);
         } else if (p.endsWith('.')) {
-            // Patrones regionales abiertos como 'tmes.trendmicro.'
-            if (h.startsWith(p) || h.includes(`.${p}`)) return entry;
+            // Patrones regionales abiertos como 'tmes.trendmicro.' o 'mail-manager-smtp.'
+            matched = h.startsWith(p) || h.includes(`.${p}`);
         } else if (p.includes('.')) {
-            if (h === p || h.endsWith(`.${p}`)) return entry;
+            matched = h === p || h.endsWith(`.${p}`);
         } else {
-            if (labels.includes(p)) return entry;
+            matched = labels.includes(p);
+        }
+        if (matched) {
+            const fips = labels.includes('fips') && (p.includes('mail-manager-smtp') || p.includes('amazonaws.'));
+            return fips ? { ...entry, fips: true } : entry;
         }
     }
     if (domain) {
@@ -85,6 +91,16 @@ export function identifyMX(host, domain, orgDomain = null) {
     return { name: host, type: 'unknown' };
 }
 
+/** ¿Es un MX de verificación de dominio (p. ej. *.msv1.invalid) que no enruta correo? */
+export function isVerificationMx(host, domain = '', orgDomain = null) {
+    return identifyMX(host, domain, orgDomain).type === 'verification';
+}
+
+/** Filtra los MX de verificación no enrutables para dejar solo los hosts de correo reales. */
+export function routableMxRecords(mxRecords = [], domain = '', orgDomain = null) {
+    return (mxRecords || []).filter(r => r && r.host && !isVerificationMx(r.host, domain, orgDomain));
+}
+
 /**
  * ¿Dos dominios raíz comparten nombre de marca? (paypal.com ↔ paypalcorp.com,
  * empresa.es ↔ empresa.com, acme.com ↔ acmegroup.net)
@@ -122,7 +138,7 @@ export function identifySPFService(value, domain = '') {
         const rootDomain = extractRootDomain(cleanDomain);
         const d = String(domain || '').toLowerCase().replace(/\.$/, '');
         const domainRoot = d ? extractRootDomain(d) : '';
-        const validHost = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(cleanDomain);
+        const validHost = /^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/i.test(cleanDomain);
         const sameBrand = !!(validHost && d && (
             isSameOrSubdomain(cleanDomain, d)
             || (domainRoot && rootDomain && isSameBrand(rootDomain, domainRoot))
@@ -168,7 +184,8 @@ export function identifyTXTVerifications(txtRecords) {
                     // "solo verificación de propiedad": un token TXT prueba que el
                     // dominio se vinculó al vendor, no que esté en el flujo de correo.
                     ...(entry.weight != null ? { weight: entry.weight } : {}),
-                    ...(entry.verificationOnly ? { verificationOnly: true } : {})
+                    ...(entry.verificationOnly ? { verificationOnly: true } : {}),
+                    ...(entry.stack ? { stack: entry.stack } : {})
                 });
             }
         }
@@ -459,7 +476,12 @@ export function classifyInboundFilter({ mxRecords = [], segList = [], icesList =
     const empty = { vendors: [], segVendors: [], icesVendors: [], provider: null, bypassMx: [], outOfPathVendors: [], unknownMx: [], ownMx: [], icesTokenOnly: false };
     if (!mxRecords.length || nullMx) return { state: 'not_applicable', ...empty };
 
-    const ids = mxRecords.map(mx => ({ host: mx.host, ...identifyMX(mx.host, domain, orgDomain) }));
+    // Los MX de verificación (*.msv1.invalid…) no enrutan correo: excluirlos evita
+    // falsos avisos de bypass de SEG y que dominios con Google/M365 caigan en "unidentified".
+    const ids = mxRecords
+        .map(mx => ({ host: mx.host, ...identifyMX(mx.host, domain, orgDomain) }))
+        .filter(id => id.type !== 'verification');
+    if (!ids.length) return { state: 'not_applicable', ...empty };
     const uniq = (arr) => [...new Set(arr)];
 
     // Lo que está EN el flujo: un MX que entrega a un SEG (o a un ICES con MX propio,
@@ -508,9 +530,14 @@ export function analyze(mxRecords, spfRaw, dmarcRaw, advancedData = {}) {
     // providerSource es una estructura neutral de idioma: { key, arg }. La capa de
     // presentación (viewmodel) la traduce. Evita el patrón frágil de "sentinel" en español.
     let providerSource = null;
-    // Detección de proveedor de correo (MX primero, luego SPF)
+    // Detección de proveedor de correo (MX primero, luego SPF) y MX de verificación
+    const mxVerifications = [];
     for (const mx of mxRecords) {
         const id = identifyMX(mx.host, domain, orgDomain);
+        if (id.type === 'verification') {
+            mxVerifications.push({ host: mx.host, name: id.name, ...(id.vendor ? { vendor: id.vendor } : {}) });
+            continue;
+        }
         if (id.type === 'provider' && !provider) {
             provider = id.name;
             providerSource = { key: 'evidence_mx', arg: mx.host };
@@ -626,6 +653,7 @@ export function analyze(mxRecords, spfRaw, dmarcRaw, advancedData = {}) {
         spfUnavailable: !!advancedData.spfUnavailable,
         dmarcUnavailable: !!advancedData.dmarcUnavailable,
         mxRecords,
+        mxVerifications,
         // Null MX (RFC 7505): el dominio declara que no recibe correo.
         nullMx: !!(advancedData.nullMx || mxRecords.nullMx),
         // New advanced data
@@ -776,9 +804,9 @@ export function letterGrade(score) {
     return (GRADE_BANDS.find(b => score >= b.min) || GRADE_BANDS[GRADE_BANDS.length - 1]).grade;
 }
 
-/** ¿El dominio recibe correo? Sin MX (o con Null MX), nada de transporte le aplica. */
+/** ¿El dominio recibe correo? Sin MX enrutables (o con Null MX), nada de transporte le aplica. */
 function receivesMailOf(result) {
-    return (result.mxRecords || []).length > 0 && !result.nullMx;
+    return routableMxRecords(result.mxRecords, result.domain || '', result.dmarcOrgDomain || null).length > 0 && !result.nullMx;
 }
 
 /**
@@ -1470,7 +1498,7 @@ const SCORE_CHECKS = Object.entries({
         const mxCoverageFindings = [];
         let mxUncovered = false;
         const policyMx = policyFetch.parsed?.mx || [];
-        const mxHosts = (result.mxRecords || []).map(r => r.host);
+        const mxHosts = routableMxRecords(result.mxRecords, result.domain || '', result.dmarcOrgDomain || null).map(r => r.host);
         if (policyMx.length > 0 && mxHosts.length > 0) {
             const { uncovered, unused } = checkMtaStsMxCoverage(policyMx, mxHosts);
             if (uncovered.length > 0) {

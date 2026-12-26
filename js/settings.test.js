@@ -101,4 +101,11 @@ describe('primaryResolverOrigin (preconnect)', () => {
     it('la consulta de cómo inicia sesión el dominio (Worker propio) viene activada por defecto', () => {
         expect(getSettings().lookupIdentityRealm).toBe(true);
     });
+
+    it('el Plan de remediación viene desactivado por defecto y se puede activar', () => {
+        expect(getSettings().showRemediationPlan).toBe(false);
+        saveSettings({ showRemediationPlan: true });
+        resetSettingsCache();
+        expect(getSettings().showRemediationPlan).toBe(true);
+    });
 });

@@ -7,6 +7,7 @@
 // en nombre del dominio, o qué buzón debe recibir los informes. Lo que es un ejemplo va
 // marcado como tal en su nota.
 import { checkMtaStsMxCoverage } from './parsers.js';
+import { routableMxRecords } from './analyzer.js';
 
 const TXT_CHUNK = 255;
 const SPF_LOOKUP_LIMIT = 10;
@@ -54,7 +55,7 @@ export function splitTxt(value) {
     return { value: chunks.map(c => `"${c}"`).join(' '), split: true };
 }
 
-const receivesMail = (result) => (result.mxRecords || []).length > 0 && !result.nullMx;
+const receivesMail = (result) => routableMxRecords(result.mxRecords, result.domain || '', result.dmarcOrgDomain || null).length > 0 && !result.nullMx;
 
 // ===== DMARC =====
 
@@ -298,7 +299,7 @@ const policyId = (now) => {
 
 function mtaStsRemediations(result, domain, now) {
     if (!receivesMail(result)) return [];
-    const mxHosts = (result.mxRecords || []).map(r => r.host);
+    const mxHosts = routableMxRecords(result.mxRecords, domain, result.dmarcOrgDomain || null).map(r => r.host);
     const url = `https://mta-sts.${domain}/.well-known/mta-sts.txt`;
     const txt = { id: 'mtasts_txt', host: `_mta-sts.${domain}`, type: 'TXT', value: `v=STSv1; id=${policyId(now)}`, notes: [note('rem_mtasts_txt')] };
     const file = (mode, key) => ({ id: 'mtasts_file', host: url, type: 'HTTPS', value: policyFile(mode, mxHosts), notes: [note(key)] });

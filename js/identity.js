@@ -116,7 +116,7 @@ export function classifyIdentity(realm, txtRecords = []) {
         realm: status,
         m365Idp: m365Idp ? { ...m365Idp, source: 'realm' } : null,
         dnsHints,
-        idp: m365Idp ? { ...m365Idp, source: 'realm' } : (dnsHints.find(h => h.id !== 'entra') || null),
+        idp: m365Idp ? { ...m365Idp, source: 'realm' } : (dnsHints.find(h => h.id !== 'entra' && h.id !== 'unknown') || dnsHints.find(h => h.id !== 'entra') || null),
         brand: org && realm.brand ? String(realm.brand) : null,
         protocol: status === 'federated' && realm.protocol ? String(realm.protocol) : null,
         seamlessSso: status === 'managed' && realm.seamlessSso === true

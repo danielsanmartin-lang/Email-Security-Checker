@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
-    getRegistrationDate, clearRdapCache, markLookalikeAgeChecks, checkLookalikeAges,
+    getRegistrationDate, getDomainRdap, parseRdapDomain, isCorporateRegistrar,
+    clearRdapCache, markLookalikeAgeChecks, checkLookalikeAges,
     lookalikeAgeStatus, NEW_DOMAIN_DAYS, LOOKALIKE_AGE_MAX
 } from './rdap.js';
 
@@ -142,5 +143,65 @@ describe('antigüedad de los dominios parecidos', () => {
         await expect(checkLookalikeAges({ found: [{ domain: 'a.com', kind: 'mx', age: { status: 'checking' } }] }, { signal: ctrl.signal }))
             .rejects.toMatchObject({ code: 'aborted' });
         expect(global.fetch).not.toHaveBeenCalled();
+    });
+});
+
+describe('contexto RDAP del dominio principal (parseRdapDomain y getDomainRdap)', () => {
+    beforeEach(() => clearRdapCache());
+    afterEach(() => vi.restoreAllMocks());
+    const NOW = Date.parse('2026-12-26T00:00:00Z');
+
+    it('extrae registrador corporativo, fechas y estado de bloqueo desde vCard', () => {
+        const payload = {
+            objectClassName: 'domain',
+            ldhName: 'SONATYPE.COM',
+            status: ['client transfer prohibited', 'server delete prohibited'],
+            events: [
+                { eventAction: 'registration', eventDate: '2008-03-10T00:00:00Z' },
+                { eventAction: 'expiration', eventDate: '2029-03-10T00:00:00Z' }
+            ],
+            entities: [
+                {
+                    roles: ['registrar'],
+                    vcardArray: ['vcard', [['version', {}, 'text', '4.0'], ['fn', {}, 'text', 'MarkMonitor Inc.']]]
+                }
+            ]
+        };
+        const info = parseRdapDomain(payload, 'sonatype.com', NOW);
+        expect(info).toMatchObject({
+            domain: 'sonatype.com',
+            registered: '2008-03-10T00:00:00Z',
+            expires: '2029-03-10T00:00:00Z',
+            ageYears: 18,
+            registrar: 'MarkMonitor Inc.',
+            corporateRegistrar: true,
+            locked: true
+        });
+    });
+
+    it('usa handle cuando falta fn en vCard y distingue registradores minoristas', () => {
+        const info = parseRdapDomain({
+            events: [{ eventAction: 'registration', eventDate: '2026-10-01T00:00:00Z' }],
+            entities: [{ roles: ['registrar'], handle: 'GoDaddy.com, LLC' }]
+        }, 'pyme.com', NOW);
+        expect(info.registrar).toBe('GoDaddy.com, LLC');
+        expect(info.corporateRegistrar).toBe(false);
+        expect(info.ageYears).toBe(0);
+        expect(info.ageDays).toBe(86);
+        expect(isCorporateRegistrar('CSC Corporate Domains, Inc.')).toBe(true);
+        expect(isCorporateRegistrar('Ascio Technologies, Inc.')).toBe(true);
+        expect(isCorporateRegistrar('')).toBe(false);
+        expect(parseRdapDomain({}, 'empty.com', NOW)).toBeNull();
+    });
+
+    it('getDomainRdap comparte caché con getRegistrationDate', async () => {
+        global.fetch = rdapFetch(() => ({
+            events: [{ eventAction: 'registration', eventDate: '2015-01-01T00:00:00Z' }],
+            entities: [{ roles: ['registrar'], vcardArray: ['vcard', [['fn', {}, 'text', 'Com Laude']]] }]
+        }));
+        const info = await getDomainRdap('acme.com', { now: NOW });
+        expect(info).toMatchObject({ registrar: 'Com Laude', corporateRegistrar: true, registered: '2015-01-01T00:00:00Z' });
+        expect(await getRegistrationDate('acme.com')).toBe('2015-01-01T00:00:00Z');
+        expect(urls().filter(u => u.includes('verisign'))).toHaveLength(1);
     });
 });

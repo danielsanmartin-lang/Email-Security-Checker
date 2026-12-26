@@ -1,11 +1,13 @@
 import { state } from './state.js';
-import { identifySPFService, identifyDMARCReporter } from './analyzer.js';
+import { identifySPFService, identifyDMARCReporter, identifyMX } from './analyzer.js';
 import { getLanguage, getLocale } from './lang.js';
 import { translations } from './i18n.js';
 import { escapeHtml } from './parsers.js';
 import { copyReportToDocs } from './docsExport.js';
 import { RISK_RANK, ESTABLISHED_DOMAIN_YEARS } from './lookalike.js';
 import { NEW_DOMAIN_DAYS } from './rdap.js';
+import { getSettings } from './settings.js';
+import { buildTechStack, detectDmarcTools } from './techStack.js';
 
 import {
     identityView,
@@ -43,7 +45,8 @@ import {
     daneHostView,
     mxNetworkView,
     vendorNote,
-    formatTtl
+    formatTtl,
+    domainRdapView
 } from './viewmodel.js';
 import { buildRemediation } from './remediation.js';
 
@@ -389,12 +392,15 @@ export function generateReportHTML() {
                 : `<p style="font-family: sans-serif; font-size: 13px; color: #64748b;">${escapeHtml(t.mailsub_none)}</p>`);
     }
 
-    // Anexo: registros de corrección listos para copiar (remediation.js). Los valores salen
-    // del DNS del dominio auditado, así que se escapan como todo lo externo.
-    const remediations = buildRemediation(currentResult, String(currentDomain).toLowerCase());
-    const noteText = (n) => Object.entries(n.vars || {})
-        .reduce((acc, [k, v]) => acc.split(`{${k}}`).join(String(v)), t[n.key] || n.key);
-    const remRows = remediations.map(r => `<tr>
+    // Anexo: registros de corrección listos para copiar (remediation.js). Solo se
+    // incluye cuando «Plan de remediación» está activado en Ajustes.
+    const includeRemediation = !!getSettings().showRemediationPlan;
+    let remediationHtml = '';
+    if (includeRemediation) {
+        const remediations = buildRemediation(currentResult, String(currentDomain).toLowerCase());
+        const noteText = (n) => Object.entries(n.vars || {})
+            .reduce((acc, [k, v]) => acc.split(`{${k}}`).join(String(v)), t[n.key] || n.key);
+        const remRows = remediations.map(r => `<tr>
             <td style="padding: 6px 8px; border: 1px solid #e2e8f0; font-family: monospace; font-size: 12px; vertical-align: top; word-break: break-all;">${r.type === 'HTTPS' ? escapeHtml(t.rem_file_label.split('{url}').join(r.host)) : escapeHtml(r.host)}</td>
             <td style="padding: 6px 8px; border: 1px solid #e2e8f0; vertical-align: top;">${escapeHtml(r.type === 'HTTPS' ? 'HTTPS' : r.type)}</td>
             <td style="padding: 6px 8px; border: 1px solid #e2e8f0; vertical-align: top;">
@@ -402,16 +408,58 @@ export function generateReportHTML() {
                 ${r.notes.map(n => `<div style="font-size: 12px; color: #475569;">${escapeHtml(noteText(n))}</div>`).join('')}
             </td>
         </tr>`).join('');
-    const remediationHtml = `<h2 style="color: #1e3a8a; margin-top: 25px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; font-family: sans-serif;">🛠️ ${t.report_remediation_title}</h2>`
-        + (remediations.length
-            ? `<p style="font-family: sans-serif; font-size: 13px; color: #475569; line-height: 1.5;">${escapeHtml(t.report_remediation_intro)}</p>`
-                + `<table border="1" cellpadding="6" cellspacing="0" style="width: 100%; border-collapse: collapse; border: 1px solid #e2e8f0; font-family: sans-serif; font-size: 12.5px; text-align: left; table-layout: fixed;">
+        remediationHtml = `<h2 style="color: #1e3a8a; margin-top: 25px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; font-family: sans-serif;">🛠️ ${t.report_remediation_title}</h2>`
+            + (remediations.length
+                ? `<p style="font-family: sans-serif; font-size: 13px; color: #475569; line-height: 1.5;">${escapeHtml(t.report_remediation_intro)}</p>`
+                    + `<table border="1" cellpadding="6" cellspacing="0" style="width: 100%; border-collapse: collapse; border: 1px solid #e2e8f0; font-family: sans-serif; font-size: 12.5px; text-align: left; table-layout: fixed;">
                     <tr style="background-color: #312e81; color: #ffffff;">
                         <th style="padding: 8px; border: 1px solid #e2e8f0; text-align: left; width: 32%;">${t.rem_col_host}</th>
                         <th style="padding: 8px; border: 1px solid #e2e8f0; text-align: left; width: 10%;">${t.rem_col_type}</th>
                         <th style="padding: 8px; border: 1px solid #e2e8f0; text-align: left;">${t.rem_col_value}</th>
                     </tr>${remRows}</table>`
-            : `<p style="font-family: sans-serif; font-size: 13px; color: #64748b;">${escapeHtml(t.report_remediation_none)}</p>`);
+                : `<p style="font-family: sans-serif; font-size: 13px; color: #64748b;">${escapeHtml(t.report_remediation_none)}</p>`);
+    }
+
+    // Pila tecnológica consolidada por áreas de negocio (techStack.js).
+    const stack = buildTechStack(currentResult);
+    let techStackHtml = '';
+    if (stack.groups.length > 0) {
+        const groupsHtml = stack.groups.map((g) => {
+            const groupLabel = t[`techstack_group_${g.id}`] || g.id;
+            const listItems = g.items.map((item) => {
+                const srcs = item.sources.map(s => t[`techstack_src_${s}`] || s).join(', ');
+                const extra = [
+                    item.fips ? 'FIPS' : null,
+                    item.possible ? t.label_possible : null
+                ].filter(Boolean).join(' · ');
+                return `<li><strong>${escapeHtml(item.name)}</strong>${extra ? ` <span style="color:#4f46e5;font-size:11px;">(${escapeHtml(extra)})</span>` : ''} <small style="color:#64748b;">[${escapeHtml(srcs)}]</small></li>`;
+            }).join('');
+            return `<div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 15px; margin-bottom: 10px;">`
+                + `<h4 style="margin: 0 0 6px 0; font-family: sans-serif; color: #1e293b; font-size: 13.5px;">${escapeHtml(groupLabel)}</h4>`
+                + `<ul style="margin: 0; padding-left: 20px; font-family: sans-serif; font-size: 12.5px; color: #334155; line-height: 1.5;">${listItems}</ul></div>`;
+        }).join('');
+        techStackHtml = `<h2 style="color: #1e3a8a; margin-top: 25px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; font-family: sans-serif;">🧩 ${escapeHtml(t.panel_techstack_title)}</h2>`
+            + `<p style="font-family: sans-serif; font-size: 12.5px; color: #64748b; line-height: 1.5;">${escapeHtml(t.techstack_intro)}</p>`
+            + groupsHtml;
+    }
+
+    // RDAP del dominio principal + herramienta DMARC detectada para el resumen ejecutivo.
+    const rdapView = domainRdapView(currentResult.domainRdap, currentDomain, t, getLocale(lang));
+    const rdapSummaryParts = rdapView
+        ? [
+            rdapView.parentNote || null,
+            rdapView.registeredText || null,
+            rdapView.registrar ? `${t.rdap_registrar_label}: ${rdapView.registrar}${rdapView.corporate ? ` (${t.rdap_corporate_badge})` : ''}` : null,
+            rdapView.expiresText || null
+        ].filter(Boolean)
+        : [];
+    const rdapSummaryLine = rdapSummaryParts.length
+        ? `<li><strong>${escapeHtml(t.rdap_summary_label)}:</strong> ${escapeHtml(rdapSummaryParts.join(' · '))}</li>`
+        : '';
+    const dmarcTools = detectDmarcTools(currentResult);
+    const dmarcToolsSuffix = dmarcTools.length
+        ? ` <small style="color: #4f46e5;">(${escapeHtml(t.summary_dmarc_tool_label)}: ${escapeHtml(dmarcTools.join(', '))})</small>`
+        : '';
 
     const providerDisplay = displayProvider(currentResult, t);
     // Viene del DNS del dominio auditado cuando la política no es una palabra conocida
@@ -769,7 +817,8 @@ export function generateReportHTML() {
                 <li><strong>${t.transport_chip_label}:</strong> ${transportLine}</li>
                 <li><strong>${t.summary_provider}:</strong> ${escapeHtml(providerDisplay)} <br><small style="color: #64748b;">(${escapeHtml(formatProviderSource(currentResult.providerSource, t))})</small></li>
                 ${mh ? `<li><strong>${t.summary_mail_hosting}:</strong> ${escapeHtml(displayMailHosting(mh, t))}</li>` : ''}
-                <li><strong>${t.summary_dmarc}:</strong> ${dmarcPolicyText}</li>
+                ${rdapSummaryLine}
+                <li><strong>${t.summary_dmarc}:</strong> ${dmarcPolicyText}${dmarcToolsSuffix}</li>
                 <li><strong>${authorizedServicesLabel}:</strong> ${currentResult.spfServices.length} ${currentResult.spfServices.length === 1 ? (t.detected_singular || t.detected_plural) : t.detected_plural}</li>
                 ${awarenessSummaryLine}
                 ${lookalikeSummaryLine}
@@ -802,8 +851,11 @@ export function generateReportHTML() {
                         const asnParts = [i.asn ? `AS${i.asn}` : null, i.asName, i.country ? `(${i.country})` : null].filter(Boolean);
                         return `${i.ip}${asnParts.length ? ` · ${asnParts.join(' ')}` : ''}`;
                     });
+                    const mxId = identifyMX(mx.host, currentDomain, currentResult.dmarcOrgDomain || null);
                     const flags = [
                         formatTtl(mx.ttl) ? `TTL ${formatTtl(mx.ttl)}` : null,
+                        mxId.fips ? 'FIPS' : null,
+                        mxId.type === 'verification' ? (mxId.vendor ? `${mxId.vendor} · ${t.mx_verification_label}` : t.mx_verification_label) : null,
                         net.cname ? `CNAME → ${net.cname}` : null,
                         net.unresolved ? t.mx_unresolved_badge : null,
                         net.hasPrivateIp ? t.mx_private_ip_badge : null
@@ -968,7 +1020,9 @@ export function generateReportHTML() {
             <!-- RBL Reputation Section -->
             ${rblHtml}
 
-            <!-- Anexo: registros de corrección -->
+            <!-- Consolidated Tech Stack -->
+            ${techStackHtml}
+
             ${remediationHtml}
             
             <!-- Footer -->
@@ -1054,9 +1108,20 @@ export function generateReportMarkdown() {
     lines.push(`- **${t.score_cat_filtering}:** ${filteringText(t, sc.filtering)}${sc.filtering && sc.filtering.score != null ? ` (${sc.filtering.score}/100)` : ''}`);
     lines.push(`- **${t.transport_chip_label}:** ${sc.transport ? (sc.transport.applicable ? `${sc.transport.grade} (${sc.transport.score}/100)` : t.transport_not_applicable) : t.score_unevaluable}`);
     lines.push(`- **${t.summary_provider}:** ${displayProvider(currentResult, t)} (${formatProviderSource(currentResult.providerSource, t)})`);
-    lines.push(`- **${t.summary_dmarc}:** ${dmarcPolicySummary(currentResult, t)}`);
+    const dmarcToolsMd = detectDmarcTools(currentResult);
+    lines.push(`- **${t.summary_dmarc}:** ${dmarcPolicySummary(currentResult, t)}${dmarcToolsMd.length ? ` *(${t.summary_dmarc_tool_label}: ${dmarcToolsMd.join(', ')})*` : ''}`);
     if (currentResult.mailHosting) {
         lines.push(`- **${t.summary_mail_hosting}:** ${displayMailHosting(currentResult.mailHosting, t)}`);
+    }
+    const rdapViewMd = domainRdapView(currentResult.domainRdap, currentDomain, t, locale);
+    if (rdapViewMd) {
+        const rdapParts = [
+            rdapViewMd.parentNote || null,
+            rdapViewMd.registeredText || null,
+            rdapViewMd.registrar ? `${t.rdap_registrar_label}: ${rdapViewMd.registrar}${rdapViewMd.corporate ? ` (${t.rdap_corporate_badge})` : ''}` : null,
+            rdapViewMd.expiresText || null
+        ].filter(Boolean);
+        if (rdapParts.length) lines.push(`- **${t.rdap_summary_label}:** ${rdapParts.join(' · ')}`);
     }
     if (currentResult.spfServices) {
         const svcCount = currentResult.spfServices.length;
@@ -1172,8 +1237,11 @@ export function generateReportMarkdown() {
                 const asn = [i.asn ? `AS${i.asn}` : null, i.asName, i.country ? `(${i.country})` : null].filter(Boolean).join(' ');
                 return asn ? `${i.ip} (${asn})` : i.ip;
             }).join(', ') || '—';
+            const mxId = identifyMX(mx.host, currentDomain, currentResult.dmarcOrgDomain || null);
             const flags = [
                 formatTtl(mx.ttl) ? `TTL ${formatTtl(mx.ttl)}` : null,
+                mxId.fips ? 'FIPS' : null,
+                mxId.type === 'verification' ? (mxId.vendor ? `${mxId.vendor} · ${t.mx_verification_label}` : t.mx_verification_label) : null,
                 net.cname ? `CNAME → ${net.cname}` : null,
                 net.unresolved ? t.mx_unresolved_badge : null,
                 net.hasPrivateIp ? t.mx_private_ip_badge : null
@@ -1431,30 +1499,49 @@ export function generateReportMarkdown() {
         }
     }
 
-    // Remediation Annex
-    const remediations = buildRemediation(currentResult, String(currentDomain).toLowerCase());
-    lines.push('', `## ${t.report_remediation_title}`, '');
-    if (remediations.length > 0) {
-        lines.push(t.report_remediation_intro, '');
-        for (const r of remediations) {
-            lines.push(`### \`${r.host}\` (${r.type})`, '', '```text', r.value, '```');
-            for (const n of r.notes || []) lines.push(`- ${noteText(n)}`);
+    // Consolidated Tech Stack
+    const stackMd = buildTechStack(currentResult);
+    if (stackMd.groups.length > 0) {
+        lines.push('', `## ${t.panel_techstack_title}`, '', t.techstack_intro, '');
+        for (const g of stackMd.groups) {
+            lines.push(`### ${t[`techstack_group_${g.id}`] || g.id}`, '');
+            for (const item of g.items) {
+                const srcs = item.sources.map(s => t[`techstack_src_${s}`] || s).join(', ');
+                const extra = [item.fips ? 'FIPS' : null, item.possible ? t.label_possible : null].filter(Boolean).join(' · ');
+                lines.push(`- **${item.name}**${extra ? ` (${extra})` : ''} — *${srcs}*`);
+            }
             lines.push('');
         }
-    } else {
-        lines.push(t.report_remediation_none, '');
+    }
+
+    // Remediation Annex (solo si está activado en Ajustes)
+    if (getSettings().showRemediationPlan) {
+        const remediations = buildRemediation(currentResult, String(currentDomain).toLowerCase());
+        lines.push('', `## ${t.report_remediation_title}`, '');
+        if (remediations.length > 0) {
+            lines.push(t.report_remediation_intro, '');
+            for (const r of remediations) {
+                lines.push(`### \`${r.host}\` (${r.type})`, '', '```text', r.value, '```');
+                for (const n of r.notes || []) lines.push(`- ${noteText(n)}`);
+                lines.push('');
+            }
+        } else {
+            lines.push(t.report_remediation_none, '');
+        }
     }
 
     return `${lines.join('\n')}\n`;
 }
 
 /**
- * Genera una instantánea JSON estructurada del resultado de la auditoría y su plan de remediación.
+ * Genera una instantánea JSON estructurada del resultado de la auditoría y su pila tecnológica.
+ * Incluye `remediations` cuando el Plan de remediación está activado en Ajustes.
  * @returns {string}
  */
 export function generateReportJSON() {
     if (!state.currentResult || !state.currentDomain) return '';
     const { currentResult, currentDomain } = state;
+    const includeRemediation = !!getSettings().showRemediationPlan;
     const payload = {
         schemaVersion: '1.0',
         tool: 'Email Security Checker',
@@ -1462,7 +1549,8 @@ export function generateReportJSON() {
         scannedAt: currentResult.scannedAt || new Date().toISOString(),
         pendingBackground: Boolean(state.pendingBackground),
         scoreCard: currentResult.scoreCard || null,
-        remediations: buildRemediation(currentResult, String(currentDomain).toLowerCase()),
+        techStack: buildTechStack(currentResult),
+        ...(includeRemediation ? { remediations: buildRemediation(currentResult, String(currentDomain).toLowerCase()) } : {}),
         result: currentResult
     };
     return `${JSON.stringify(payload, null, 2)}\n`;

@@ -115,12 +115,13 @@ describe('flujo completo (jsdom + DoH simulado)', () => {
     });
 
     it('las herramientas avanzadas vienen ocultas', () => {
-        // Visor RUA, selector DKIM y analizador de cabeceras: los tres exigen algo que
-        // solo tiene quien administra el correo del dominio, así que no se enseñan por
-        // defecto.
+        // Visor RUA, selector DKIM, analizador de cabeceras y plan de remediación vienen
+        // apagados por defecto para mantener la vista principal enfocada en el perfilado.
         expect(document.getElementById('rua-section').hidden).toBe(true);
         expect(document.getElementById('dkim-toggle-container').hidden).toBe(true);
         expect(document.getElementById('awareness-header-tool').hidden).toBe(true);
+        expect(document.getElementById('panel-remediation').hidden).toBe(true);
+        expect(document.getElementById('nav-remediation-pill').hidden).toBe(true);
     });
 
     it('la hoja de estilos honra el atributo hidden', () => {
@@ -156,11 +157,14 @@ describe('flujo completo (jsdom + DoH simulado)', () => {
         document.getElementById('settings-tool-rua').checked = true;
         document.getElementById('settings-tool-dkim').checked = true;
         document.getElementById('settings-tool-headers').checked = true;
+        document.getElementById('settings-tool-remediation').checked = true;
         document.getElementById('settings-form').dispatchEvent(new window.Event('submit', { cancelable: true, bubbles: true }));
         expect(document.getElementById('rua-section').hidden).toBe(false);
         expect(document.getElementById('dkim-toggle-container').hidden).toBe(false);
         expect(document.getElementById('awareness-header-tool').hidden).toBe(false);
-        saveSettings({ showDmarcReportViewer: false, showDkimSelector: false, showHeaderAnalyzer: false });
+        expect(document.getElementById('panel-remediation').hidden).toBe(false);
+        expect(document.getElementById('nav-remediation-pill').hidden).toBe(false);
+        saveSettings({ showDmarcReportViewer: false, showDkimSelector: false, showHeaderAnalyzer: false, showRemediationPlan: false });
     });
 
     it('analiza un dominio y pinta la tarjeta de puntuación', async () => {

@@ -12,9 +12,11 @@ import { renderAttacksPanel } from './ui/attacksPanel.js';
 import { renderMailSubdomains } from './ui/mailSubdomainsPanel.js';
 import { renderScoreMethod } from './ui/scoreMethod.js';
 import { renderRemediationPanel } from './ui/remediationPanel.js';
-export { renderReputation, renderAdvancedDNS, renderAwarenessVendors, analyzeHeaders, renderLookalikes, renderMailSubdomains, renderScoreMethod, renderProviderPanel, renderAttacksPanel, renderRemediationPanel };
+import { renderTechStackPanel } from './ui/techStackPanel.js';
+export { renderReputation, renderAdvancedDNS, renderAwarenessVendors, analyzeHeaders, renderLookalikes, renderMailSubdomains, renderScoreMethod, renderProviderPanel, renderAttacksPanel, renderRemediationPanel, renderTechStackPanel };
 import { renderScorePanel, renderScoreBreakdown } from './ui/scorePanel.js';
-import { renderSummaryPanel } from './ui/summaryPanel.js';
+import { renderSummaryPanel, renderDomainMeta } from './ui/summaryPanel.js';
+export { renderDomainMeta };
 import { renderMxPanel, renderProviderPanel, renderSecurityLayersPanel } from './ui/mxPanel.js';
 import { renderSpfPanel } from './ui/spfPanel.js';
 import { renderDmarcPanel } from './ui/dmarcPanel.js';
@@ -297,5 +299,6 @@ export function renderResults(domain, result) {
     renderMailSubdomains(result.mailSubdomains);
     renderScoreMethod(result);
     renderAttacksPanel(result, domain);
+    renderTechStackPanel(result);
     renderRemediationPanel(result, domain);
 }

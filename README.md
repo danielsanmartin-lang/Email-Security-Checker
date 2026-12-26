@@ -68,17 +68,17 @@ SPF is broken down mechanism by mechanism, with the service behind each one and 
 
 ### A report ready to share
 
-Export to **Google Docs, Word (.doc), PDF or Markdown**. The report ends with the DNS records that would fix what was found, ready to copy.
+Export to **Google Docs, Word (.doc), PDF, Markdown or JSON**. Optionally enable the **Remediation Plan** in Settings (off by default) to include copy-ready DNS records in the UI and exported reports.
 
 ## 🔎 What it checks
 
 | Area | Checks |
 | --- | --- |
-| **Spoofing** | SPF (lookup limit, broken includes, void lookups), DKIM (key strength, revoked keys, test mode), DMARC (effective policy under RFC 9989, subdomains, alignment, external report destinations) |
-| **Filtering and hosting** | Email provider, secure email gateway (SEG) or Integrated Cloud Email Security (ICES), cloud, hybrid or on-premises mailboxes, Microsoft 365 sign-in |
+| **Spoofing** | SPF (lookup limit, broken includes, void lookups), DKIM (key strength, revoked keys, test mode), DMARC (effective policy under RFC 9989, subdomains, alignment, external report destinations, management tools) |
+| **Filtering and hosting** | Email provider (incl. Amazon SES Mail Manager with FIPS badge and non-routable verification MXs), secure email gateway (SEG) or Integrated Cloud Email Security (ICES, incl. Cloudflare Email Security), cloud, hybrid or on-premises mailboxes, Microsoft 365 sign-in |
 | **Transport** | MTA-STS, TLS-RPT, DANE, DNSSEC |
-| **Exposure** | Lookalike domains, subdomains with mail, services allowed to send as the domain, possible attacks |
-| **Informational, not scored** | BIMI, blocklists (best effort: many reject queries from public resolvers), security awareness platforms |
+| **Exposure** | Consolidated Tech Stack (6 business areas), audited-domain RDAP context (registrar, brand protection, age, expiry), lookalike domains, subdomains with mail, services allowed to send as the domain, possible attacks |
+| **Informational, not scored** | BIMI, blocklists (best effort: many reject queries from public resolvers), security awareness platforms, opt-in Remediation Plan |
 
 **Advanced tools**, off by default because they need data only the domain's administrator usually has: a **DMARC aggregate report (RUA) viewer**, an **email header analyser** and manual **DKIM selectors**. The viewer and the analyser work entirely in your browser: nothing is uploaded.
 
@@ -104,15 +104,15 @@ js/
 ├── app.js               # runAnalysis(): lanza el análisis y pinta el resultado
 ├── analysis.js          # performAnalysis(): el análisis completo, sin interfaz (también en Node)
 ├── lookalike.js         # Dominios parecidos: variantes, clasificación y veredicto de riesgo (puro)
-├── ownLookalikes.js     # Parecidos marcados como propios (solo en el navegador)
 ├── state.js             # Estado global compartido (rompe el ciclo app ↔ export)
 ├── settings.js          # Preferencias: resolver DoH, proxy CORS opt-in, tenant, firmas externas
 ├── api.js               # Motor DoH (getMX, getSPF, getDMARC, getDKIM…): caché, dedup y cola por zona
 ├── dnsWire.js           # Formato binario de DNS (RFC 8484), para Quad9 (puro)
 ├── ct.js                # Certificate Transparency (crt.sh + Certspotter), compartido
-├── rdap.js              # Fecha de registro de los dominios parecidos (RDAP + bootstrap de IANA)
+├── rdap.js              # RDAP del dominio auditado y fecha de registro de los parecidos (IANA)
 ├── mailSubdomains.js    # Subdominios con correo vistos en CT: selección y clasificación (puro)
-├── remediation.js       # Registros de corrección del anexo del informe (puro)
+├── remediation.js       # Registros de corrección opcionales (desactivado por defecto en Ajustes)
+├── techStack.js         # Mapa consolidado de pila tecnológica por áreas de negocio (puro)
 ├── analyzer.js          # Identificación de proveedores/SEGs + scoring por categorías
 ├── viewmodel.js         # Derivaciones de presentación compartidas por ui.js y export.js
 ├── ui.js                # Fachada de presentación: tooltips, i18n del DOM y orquestación
@@ -129,6 +129,8 @@ js/
 │   ├── attacksPanel.js      # Posibles ataques a los que está expuesto (reglas de attacks.js)
 │   ├── lookalikePanel.js    # Dominios parecidos (typosquatting) y sus certificados
 │   ├── mailSubdomainsPanel.js # Subdominios con correo
+│   ├── techStackPanel.js    # Pila tecnológica consolidada por áreas de negocio
+│   ├── remediationPanel.js  # Plan de remediación en vivo (opt-in en Ajustes)
 │   ├── scoreMethod.js       # "¿Cómo se calcula la nota?", generado de las constantes del motor
 │   └── dmarcReportPanel.js  # Visor de informes agregados (RUA)
 ├── dmarc.js             # Semántica RFC 9989: Tree Walk, t/pct, enforcement (módulo puro)
@@ -137,7 +139,7 @@ js/
 ├── dmarcReport.js       # Descompresión (.gz/.zip) y agregación de informes RUA — 100% local
 ├── awarenessDetector.js # Detector de plataformas de Awareness/PhishSim (DNS + CT logs)
 ├── headerAnalyzer.js    # Detección por cabeceras de correo (cubre el punto ciego DNS)
-├── knowledge.js         # Base de conocimiento de vendors (versionada, >50 firmas)
+├── knowledge.js         # Base de conocimiento de vendors (KB 3.7.1, versionada)
 ├── i18n.js              # Carga de idiomas (el español va con la app; inglés y alemán, bajo demanda)
 ├── i18n/                # Un diccionario por idioma: es.js, en.js, de.js (paridad verificada por tests)
 ├── lang.js              # Idioma activo, idiomas soportados y locale de fechas
@@ -195,11 +197,11 @@ CORS proxy can be switched on or off in Settings; certificate and RDAP lookups c
   domain is never contacted.
 * **RDAP (`data.iana.org` and each TLD's registry):** IANA's list says which registry serves
   each TLD, and that registry (Verisign for `.com`, Google for `.app`…) is asked for the
-  registration date of, at most, 10 lookalike domains that receive email. Only the
-  lookalike's name is sent; neither the audited domain nor its servers receive anything. Many
-  ccTLDs (`.es`, `.de`, `.io`, `.eu`…) do not publish RDAP: in those cases the date stays
-  unknown, and for the lookalikes looked up in CT, crt.sh's certificate history acts as a
-  fallback.
+  registrar, registration date and expiry of the **audited domain** and the registration date
+  of, at most, 10 lookalike domains that receive email. Queries go only to the TLD registry;
+  the audited domain's servers never receive anything. Many ccTLDs (`.es`, `.de`, `.io`,
+  `.eu`…) do not publish RDAP: in those cases the metadata stays unknown, and for lookalikes
+  looked up in CT, crt.sh's certificate history acts as a fallback.
 * **Microsoft (`login.microsoftonline.com`):** the public OIDC document says whether the
   domain is in a Microsoft Entra tenant. It receives the audited domain; **on by default**
   because it goes to Microsoft rather than to the audited domain's servers, and it can be
@@ -260,7 +262,7 @@ The app works without a build step (that is how it is developed and how the test
 try what gets published: `npm run build` and serve `dist/` (for example,
 `npx http-server dist -p 8100`).
 
-The suite (**865 tests**, ~94% coverage) covers the Awareness module (mocked DNS fixtures),
+The suite (**901 tests**, ~95% coverage) covers the Awareness module (mocked DNS fixtures),
 header analysis (`headerAnalyzer`), the parsers and validators (`parseSPF` with indices,
 `parseDMARC`, `parseMTASTSPolicy`, `validateMTASTSPolicy`, `analyzeDKIMRecord` with RSA and
 Ed25519, `validateTlsRptRua`, `checkMtaStsMxCoverage`), the analyser (`extractRootDomain`,
@@ -302,7 +304,11 @@ Every push/PR runs in CI through GitHub Actions:
 
 > Details of recent versions now live in **[CHANGELOG.md](CHANGELOG.md)** (Keep a Changelog format, written in Spanish). The long history is kept below for compatibility.
 
-### v5.8.0 — DNS/RFC precision, live remediation, JSON export, TTLs & light/dark theme (current)
+### v5.9.0 — Tech Stack, audited-domain RDAP, special MXs, opt-in remediation & KB 3.7.1 (current)
+
+See **[CHANGELOG.md](CHANGELOG.md)**. In short: adds a consolidated **Tech Stack** panel across 6 business areas (and in HTML/PDF/Word/Docs, Markdown and JSON exports), audited-domain **RDAP context** (registrar, corporate brand-protection badge, age and expiry), highlighted **DMARC management tools**, **Amazon SES Mail Manager** (with `FIPS` badge) and non-routable **verification MX** handling (`*.msv1.invalid`, `pamx1.hotmail.com`, `*.invalid`), enriched **Likely Attacks** (SEG bypass, confirmed takeover, spoofable mail subdomains, SPF PermError, B2B lures), and **KB 3.7.1** (Cloudflare Email Security `cf-emailsecurity.net`, Cisco Domain Protection, Valimail, Trend Micro, enterprise NS providers, expanded TLS-RPT reporters and +40 B2B TXT/SPF signatures); makes the **Remediation Plan opt-in** (disabled by default in Settings and omitted from exports when off); and fixes CDN-fronted `autodiscover` false hybrids, Google Workspace behind a SEG (`dkim_google`), underscores in own-brand SPF includes, DNS IdP priority and false `subdomain_takeover` alerts on unclaimable CNAMEs.
+
+### v5.8.0 — DNS/RFC precision, live remediation, JSON export, TTLs & light/dark theme
 
 See **[CHANGELOG.md](CHANGELOG.md)**. In short: fixes 7 confirmed bugs (Markdown RBL count, MX IP country `cc`, scorecard jump links, CNAME-chased false mail subdomains, CT/RDAP cache clearing on force refresh, 256-byte TXT chunk off-by-one, and German RUA date formatting); adds RFC precision upgrades (case-insensitive SPF boundary, per-chunk 255-byte checks, SEG bypass with self/unknown MX, defensive lockdown checks on DNS-linked own lookalikes, wildcard SaaS vs NXDOMAIN takeover distinction, IPv6 `AAAA` autodiscover, duplicate `_mta-sts`/`_smtp._tls` TXT detection, and visible DNS TTLs); ships a live Remediation Plan panel, full Markdown parity, JSON export, quick panel navigation, findings severity filter, `popstate` + Copy Link, light/dark theme, minified CSS build and 180×180 `apple-touch-icon.png`; and removes the manual "It's ours" button.
 
