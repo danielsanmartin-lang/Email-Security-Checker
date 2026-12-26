@@ -186,10 +186,11 @@ export function classifyMailHosting(signals = {}) {
     const adStatus = (autodiscover && autodiscover.status) || 'ok';
 
     const platformHit = matchPlatformCname(adCname, 'autodiscover');
+    const adAllCdn = adIps.length > 0 && adIps.every(ip => classifyAsn((ipIntel[ip] || {}).asn)?.kind === 'cdn');
     if (platformHit) {
         platform = platformHit.platform;
         push(cloud, 'autodiscover_cloud', adCname);
-    } else if (adCname && sameRoot(adCname, domain)) {
+    } else if (adCname && sameRoot(adCname, domain) && !adAllCdn) {
         // El CNAME apunta dentro del propio dominio: correo.institucion.example, phpnodes…centro.example.
         // Señal robusta y que no depende de ningún tercero.
         push(own, 'autodiscover_own_domain', adCname);
@@ -246,7 +247,10 @@ export function classifyMailHosting(signals = {}) {
         tenant = extractTenant(chain.cname);
         push(cloud, 'dkim_tenant_m365', tenant || chain.cname);
     }
-    if (googleDkim && platform === 'unknown') platform = 'google';
+    if (googleDkim) {
+        if (platform === 'unknown' || platform === 'cloud') platform = 'google';
+        push(cloud, 'dkim_google', 'google._domainkey');
+    }
 
     // --- 3. MX: aporta al eje del buzón solo cuando es un proveedor, no un gateway --
     for (const id of mxIds) {

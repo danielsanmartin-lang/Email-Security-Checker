@@ -91,4 +91,13 @@ describe('classifyIdentity', () => {
         expect(r.dnsHints).toEqual([expect.objectContaining({ id: 'entra' })]);
         expect(r.idp).toBeNull();
     });
+
+    it('prioriza un IdP reconocido en DNS frente a un host desconocido', () => {
+        const r = classifyIdentity(null, [
+            'DirectFedAuthUrl=https://sso.acme.com/saml',
+            'DirectFedAuthUrl=https://sso.fedacme.com/idp/SSO.saml2'
+        ]);
+        expect(r.dnsHints).toHaveLength(2);
+        expect(r.idp).toMatchObject({ id: 'pingfederate', host: 'sso.fedacme.com', source: 'directfed' });
+    });
 });

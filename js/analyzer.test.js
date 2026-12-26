@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { analyze, extractRootDomain, calculateScoreAndFindings, collectSpfDomains, collectSpfTreeIssues, collectSpfDuplicateIncludes, detectAutodiscoverSrvConflict, identifySPFService, identifyDMARCReporter, detectSecurityLayers, classifyInboundFilter, identifyTXTVerifications, identifyMX, isSameBrand, letterGrade, GRADE_BANDS, NO_ENFORCEMENT_CAP, UNVERIFIED_CAP, SCORE_WEIGHTS } from './analyzer.js';
+import { analyze, extractRootDomain, calculateScoreAndFindings, collectSpfDomains, collectSpfTreeIssues, collectSpfDuplicateIncludes, detectAutodiscoverSrvConflict, identifySPFService, identifyDMARCReporter, detectSecurityLayers, classifyInboundFilter, identifyTXTVerifications, identifyMX, isVerificationMx, routableMxRecords, isSameBrand, letterGrade, GRADE_BANDS, NO_ENFORCEMENT_CAP, UNVERIFIED_CAP, SCORE_WEIGHTS } from './analyzer.js';
 
 describe('collectSpfDomains', () => {
     it('aplana includes/redirects de todo el árbol SPF', () => {
@@ -1771,8 +1771,10 @@ describe('higiene SPF y conflicto de SRV autodiscover', () => {
         expect(fOnly.replacements['{ips}']).toBe('2');
     });
 
-    it('identifySPFService marca includes desconocidos que comparten marca con el dominio auditado', () => {
+    it('identifySPFService marca includes desconocidos que comparten marca con el dominio auditado (incluidos guiones bajos)', () => {
         expect(identifySPFService('acme.one', 'acme.app')).toMatchObject({ name: 'acme.one', is_unknown: true, sameBrand: true });
+        expect(identifySPFService('_spf.telefonica.com', 'telefonica.com')).toMatchObject({ name: 'telefonica.com', is_unknown: true, sameBrand: true });
+        expect(identifySPFService('_countries.bbva.com', 'bbva.com')).toMatchObject({ name: 'bbva.com', is_unknown: true, sameBrand: true });
         expect(identifySPFService('tercero.io', 'acme.app').sameBrand).toBeUndefined();
     });
 
@@ -1936,5 +1938,75 @@ describe('v5.8: tramos SPF >255 bytes, bypass SEG con MX propio/desconocido y m�
         const card = calculateScoreAndFindings(r);
         expect(card.findings.some(f => f.key === 'finding_mta_sts_multiple' && f.status === 'error')).toBe(true);
         expect(card.findings.some(f => f.key === 'finding_tls_rpt_multiple' && f.status === 'error')).toBe(true);
+    });
+});
+
+describe('v5.9: MX especiales (AWS SES Mail Manager FIPS, msv1.invalid y nuevos proveedores)', () => {
+    it('identifica Amazon SES Mail Manager en .on.aws y .amazonaws.com con detección de .fips. y sin falsos positivos', () => {
+        expect(identifyMX('4tpefj55u76c.fips.mail-manager-smtp.us-east-1.on.aws', 'sonatype.com'))
+            .toMatchObject({ name: 'Amazon SES Mail Manager', type: 'provider', fips: true });
+        expect(identifyMX('abc123.mail-manager-smtp.eu-west-1.on.aws', 'acme.eu'))
+            .toMatchObject({ name: 'Amazon SES Mail Manager', type: 'provider' });
+        expect(identifyMX('abc123.mail-manager-smtp.eu-west-1.on.aws', 'acme.eu').fips).toBeUndefined();
+        expect(identifyMX('abc123.fips.wmjb.mail-manager-smtp.amazonaws.com', 'acme.com'))
+            .toMatchObject({ name: 'Amazon SES Mail Manager', type: 'provider', fips: true });
+        // Un dominio externo arbitrario que imite mail-manager-smtp no debe casar con AWS.
+        expect(identifyMX('mail-manager-smtp.evil.com', 'acme.com').type).toBe('unknown');
+    });
+
+    it('identifica MX de verificación (*.msv1.invalid, pamx1.hotmail.com, *.invalid) y los excluye del enrutado', () => {
+        expect(identifyMX('ms24241164.msv1.invalid', 'sonatype.com')).toMatchObject({ type: 'verification', vendor: 'Microsoft 365' });
+        expect(identifyMX('12345.pamx1.hotmail.com', 'acme.com')).toMatchObject({ type: 'verification', vendor: 'Microsoft 365' });
+        expect(identifyMX('verify.other.invalid', 'acme.com')).toMatchObject({ type: 'verification' });
+        expect(isVerificationMx('ms24241164.msv1.invalid', 'sonatype.com')).toBe(true);
+        expect(isVerificationMx('aspmx.l.google.com', 'sonatype.com')).toBe(false);
+
+        const sonatypeMx = [
+            { priority: 10, host: 'alt4.aspmx.l.google.com' },
+            { priority: 20, host: '4tpefj55u76c.fips.mail-manager-smtp.us-east-1.on.aws' },
+            { priority: 32767, host: 'ms24241164.msv1.invalid' },
+            { priority: 32767, host: 'ms10280012.msv1.invalid' }
+        ];
+        expect(routableMxRecords(sonatypeMx, 'sonatype.com')).toHaveLength(2);
+        const r = analyze(sonatypeMx, 'v=spf1 include:_spf.google.com ~all', 'v=DMARC1; p=reject; rua=mailto:d@sonatype.com', { domain: 'sonatype.com' });
+        expect(r.inboundFilter.state).toBe('native');
+        expect(r.inboundFilter.bypassMx).toEqual([]);
+        expect(r.mxVerifications).toHaveLength(2);
+    });
+
+    it('un MX de verificación junto a un SEG no genera falso bypass ni rompe cobertura MTA-STS', () => {
+        const mx = [
+            { priority: 10, host: 'mxa.pphosted.com' },
+            { priority: 32767, host: 'ms12345.msv1.invalid' }
+        ];
+        const r = analyze(mx, 'v=spf1 -all', 'v=DMARC1; p=reject; rua=mailto:d@acme.com', {
+            domain: 'acme.com',
+            mtaSts: {
+                record: 'v=STSv1; id=1',
+                policy: { valid: true, mode: 'enforce', maxAge: 604800, parsed: { mode: 'enforce', mx: ['*.pphosted.com'], max_age: '604800' } }
+            }
+        });
+        expect(r.inboundFilter.state).toBe('reinforced');
+        expect(r.inboundFilter.bypassMx).toEqual([]);
+        const card = calculateScoreAndFindings(r);
+        expect(card.filtering.score).toBe(SCORE_WEIGHTS.filterReinforced);
+        expect(card.findings.some(f => f.key === 'finding_mta_sts_mx_mismatch')).toBe(false);
+        expect(card.findings.some(f => f.key === 'finding_mta_sts_mx_ok')).toBe(true);
+    });
+
+    it('un dominio con solo MX de verificación cuenta como sin correo entrante', () => {
+        const r = analyze([{ priority: 32767, host: 'ms12345.msv1.invalid' }], 'v=spf1 -all', 'v=DMARC1; p=reject', { domain: 'parked.com' });
+        expect(r.inboundFilter.state).toBe('not_applicable');
+        const card = calculateScoreAndFindings(r);
+        expect(card.filtering.applicable).toBe(false);
+        expect(card.transport.applicable).toBe(false);
+    });
+
+    it('reconoce MX frecuentes añadidos (Cloudflare Email Routing, Mailgun, IONOS, Zoho EU, iCloud)', () => {
+        expect(identifyMX('route1.mx.cloudflare.net', 'acme.com')).toMatchObject({ name: 'Cloudflare Email Routing', type: 'provider' });
+        expect(identifyMX('mxa.mailgun.org', 'acme.com')).toMatchObject({ name: 'Mailgun', type: 'provider' });
+        expect(identifyMX('mx00.kundenserver.de', 'acme.de')).toMatchObject({ name: 'IONOS Mail', type: 'provider' });
+        expect(identifyMX('mx.zoho.eu', 'acme.eu')).toMatchObject({ name: 'Zoho Mail', type: 'provider' });
+        expect(identifyMX('mx01.mail.icloud.com', 'acme.com')).toMatchObject({ name: 'iCloud Mail (Apple)', type: 'provider' });
     });
 });

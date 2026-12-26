@@ -1,5 +1,5 @@
 import { performAnalysis } from './analysis.js';
-import { renderResults, renderAwarenessVendors, renderLookalikes, renderMailSubdomains, renderProviderPanel, showSection, setStep, renderAttacksPanel } from './ui.js';
+import { renderResults, renderAwarenessVendors, renderLookalikes, renderMailSubdomains, renderProviderPanel, showSection, setStep, renderAttacksPanel, renderTechStackPanel, renderDomainMeta } from './ui.js';
 import { getLanguage } from './lang.js';
 import { translations } from './i18n.js';
 import { normalizeDomain, isValidDomain } from './utils.js';
@@ -60,7 +60,7 @@ export async function runAnalysis(domain, dkimSelector = null) {
     ['step-mx', 'step-spf', 'step-dmarc', 'step-dkim', 'step-bimi', 'step-advanced', 'step-analysis', 'step-awareness'].forEach(s => setStep(s, null));
 
     try {
-        const { result, awarenessPromise, lookalikePromise, lookalikeCertsPromise, lookalikeAgesPromise, mailSubdomainsPromise, mailHostingPromise } = await performAnalysis(domain, dkimSelector, {
+        const { result, awarenessPromise, lookalikePromise, lookalikeCertsPromise, lookalikeAgesPromise, mailSubdomainsPromise, mailHostingPromise, domainRdapPromise } = await performAnalysis(domain, dkimSelector, {
             // Los pasos de un análisis obsoleto no deben tocar el indicador de progreso
             // del que está corriendo ahora.
             onStep: (step, stepState) => { if (!isStale()) setStep(step, stepState); },
@@ -88,7 +88,8 @@ export async function runAnalysis(domain, dkimSelector = null) {
             lookalikeCertsPromise,
             lookalikeAgesPromise,
             mailSubdomainsPromise,
-            mailHostingPromise
+            mailHostingPromise,
+            domainRdapPromise
         ];
         let remaining = bgTasks.length;
         setPendingBg(remaining);
@@ -106,6 +107,7 @@ export async function runAnalysis(domain, dkimSelector = null) {
         whenCurrent(awarenessPromise, (awarenessResult) => {
             result.awarenessResult = awarenessResult;
             renderAwarenessVendors(awarenessResult || null, getLanguage(), translations[getLanguage()]);
+            renderTechStackPanel(result);
         });
         // Dominios parecidos: hasta que resuelve, el panel dice "buscando". Después llegan
         // los certificados de los que reciben correo y se repinta.
@@ -126,6 +128,7 @@ export async function runAnalysis(domain, dkimSelector = null) {
         whenCurrent(mailSubdomainsPromise, (mailSubdomains) => {
             result.mailSubdomains = mailSubdomains;
             renderMailSubdomains(mailSubdomains);
+            renderAttacksPanel(result, domain);
         });
         // Con los nombres de los certificados, el hospedaje del correo puede afinarse.
         whenCurrent(mailHostingPromise, (mailHosting) => {
@@ -133,6 +136,13 @@ export async function runAnalysis(domain, dkimSelector = null) {
             result.mailHosting = mailHosting;
             renderProviderPanel(result);
             renderAttacksPanel(result, domain);
+            renderTechStackPanel(result);
+        });
+        // Contexto RDAP del dominio principal (registrador, antigüedad y vencimiento).
+        whenCurrent(domainRdapPromise, (domainRdap) => {
+            if (!domainRdap) return;
+            result.domainRdap = domainRdap;
+            renderDomainMeta(domain, result);
         });
     } catch (err) {
         if (isStale()) return;

@@ -30,9 +30,14 @@ describe('esquema de la base de conocimiento', () => {
     }
 
     it('KB.mx usa solo tipos conocidos', () => {
-        const VALID = new Set(['provider', 'seg', 'ices', 'self', 'unknown']);
+        const VALID = new Set(['provider', 'seg', 'ices', 'self', 'unknown', 'verification']);
         for (const entry of KB.mx) {
             expect(VALID.has(entry.type), `${entry.pattern} → ${entry.type}`).toBe(true);
+            if (entry.hostSuffix != null) {
+                expect(Array.isArray(entry.hostSuffix), `${entry.pattern} hostSuffix`).toBe(true);
+                expect(entry.hostSuffix.length).toBeGreaterThan(0);
+                for (const s of entry.hostSuffix) expect(s.startsWith('.'), s).toBe(true);
+            }
         }
     });
 

@@ -9,13 +9,14 @@ import { state } from './state.js';
 import { saveSettings, DEFAULT_SETTINGS } from './settings.js';
 
 const CONTAINER_IDS = [
-    'result-domain', 'result-timestamp',
-    'summary-provider-value', 'summary-security-value', 'summary-dmarc-value', 'summary-services-value',
+    'result-domain', 'result-timestamp', 'result-domain-meta',
+    'summary-provider-value', 'summary-security-value', 'summary-dmarc-value', 'summary-dmarc-tool', 'summary-services-value',
     'mx-body', 'mx-count', 'provider-body', 'security-body',
     'spf-raw', 'spf-table-body', 'spf-services-summary', 'spf-tree-body',
     'dmarc-raw', 'dmarc-body', 'dmarc-reporting-body', 'spf-lookups-count',
     'dkim-body', 'bimi-body', 'reputation-body', 'reputation-status',
-    'advanced-dns-body', 'awareness-body', 'awareness-badge', 'remediation-body', 'remediation-badge',
+    'advanced-dns-body', 'awareness-body', 'awareness-badge', 'techstack-body', 'techstack-badge',
+    'remediation-body', 'remediation-badge',
     'score-number', 'score-grade'
 ];
 
@@ -409,29 +410,39 @@ describe('BIMI: el logo no se pide al dominio auditado sin permiso', () => {
 describe('v5.2 en el informe exportado', () => {
     beforeEach(buildDom);
 
-    it('el anexo propone la escalera DMARC y escapa lo que viene del DNS', () => {
-        const result = dmarcResult('v=DMARC1; p=none; rua=mailto:a@acme.com');
-        result.dmarcExternalAuth = [{ uri: 'mailto:x@<b>vendor</b>.com', destDomain: '<b data-evil=1>vendor</b>.com', authorized: false }];
-        state.currentResult = result;
-        state.currentDomain = 'acme.com';
-        const container = document.createElement('div');
-        container.innerHTML = generateReportHTML().toString();
-        const text = container.textContent;
-        expect(text).toContain('Anexo: registros de corrección');
-        expect(text).toContain('v=DMARC1; p=quarantine; rua=mailto:a@acme.com');
-        expect(text).toContain('v=DMARC1; p=reject; rua=mailto:a@acme.com');
-        expect(text).toContain('_dmarc.acme.com');
-        expect(container.querySelectorAll('[data-evil]').length).toBe(0);
+    it('el anexo propone la escalera DMARC y escapa lo que viene del DNS (con Plan de remediación activado)', () => {
+        saveSettings({ ...DEFAULT_SETTINGS, showRemediationPlan: true });
+        try {
+            const result = dmarcResult('v=DMARC1; p=none; rua=mailto:a@acme.com');
+            result.dmarcExternalAuth = [{ uri: 'mailto:x@<b>vendor</b>.com', destDomain: '<b data-evil=1>vendor</b>.com', authorized: false }];
+            state.currentResult = result;
+            state.currentDomain = 'acme.com';
+            const container = document.createElement('div');
+            container.innerHTML = generateReportHTML().toString();
+            const text = container.textContent;
+            expect(text).toContain('Anexo: registros de corrección');
+            expect(text).toContain('v=DMARC1; p=quarantine; rua=mailto:a@acme.com');
+            expect(text).toContain('v=DMARC1; p=reject; rua=mailto:a@acme.com');
+            expect(text).toContain('_dmarc.acme.com');
+            expect(container.querySelectorAll('[data-evil]').length).toBe(0);
+        } finally {
+            saveSettings({ ...DEFAULT_SETTINGS });
+        }
     });
 
-    it('sin nada que corregir, el anexo lo dice', () => {
-        const result = dmarcResult('v=DMARC1; p=reject; rua=mailto:a@acme.com', {
-            mtaSts: { record: 'v=STSv1; id=1', policy: { validationReason: 'not_fetched' } },
-            tlsRpt: { record: 'v=TLSRPTv1; rua=mailto:t@acme.com', rua: ['mailto:t@acme.com'] }
-        });
-        state.currentResult = result;
-        state.currentDomain = 'acme.com';
-        expect(generateReportHTML().toString()).toContain('No hace falta cambiar ninguno de los registros evaluados');
+    it('sin nada que corregir, el anexo lo dice (con Plan de remediación activado)', () => {
+        saveSettings({ ...DEFAULT_SETTINGS, showRemediationPlan: true });
+        try {
+            const result = dmarcResult('v=DMARC1; p=reject; rua=mailto:a@acme.com', {
+                mtaSts: { record: 'v=STSv1; id=1', policy: { validationReason: 'not_fetched' } },
+                tlsRpt: { record: 'v=TLSRPTv1; rua=mailto:t@acme.com', rua: ['mailto:t@acme.com'] }
+            });
+            state.currentResult = result;
+            state.currentDomain = 'acme.com';
+            expect(generateReportHTML().toString()).toContain('No hace falta cambiar ninguno de los registros evaluados');
+        } finally {
+            saveSettings({ ...DEFAULT_SETTINGS });
+        }
     });
 
     it('incluye la comparación con la muestra, los subdominios con correo y el tenant', () => {
@@ -827,22 +838,105 @@ describe('v5.3: DKIM/DANE, árbol SPF void/macro/coste, MX IP/ASN, subdominios t
 
         state.currentDomain = 'acme.es';
         state.currentResult = result;
-        const md = generateReportMarkdown();
-        expect(md).toContain('TTL 5m');
-        expect(md).toContain('TTL 10m');
-        expect(md).toContain('TTL 1h');
-        expect(md).toContain('Cloudflare DNS');
-        expect(md).toContain('google-site-verification=abc');
-        expect(md).toContain('autodiscover.outlook.com:443');
-        expect(md).toContain('externo.org');
+        // Por defecto, el anexo de remediación queda fuera de los informes (showRemediationPlan: false).
+        saveSettings({ ...DEFAULT_SETTINGS, showRemediationPlan: false });
+        const mdOff = generateReportMarkdown();
+        expect(mdOff).toContain('TTL 5m');
+        expect(mdOff).toContain('TTL 10m');
+        expect(mdOff).toContain('TTL 1h');
+        expect(mdOff).toContain('Cloudflare DNS');
+        expect(mdOff).toContain('google-site-verification=abc');
+        expect(mdOff).toContain('autodiscover.outlook.com:443');
+        expect(mdOff).toContain('externo.org');
+        expect(mdOff).not.toContain('Anexo: registros de corrección');
+        expect(generateReportHTML()).not.toContain('Anexo: registros de corrección');
+        const parsedOff = JSON.parse(generateReportJSON());
+        expect(parsedOff.remediations).toBeUndefined();
+        expect(parsedOff.techStack).toBeDefined();
 
-        const parsed = JSON.parse(generateReportJSON());
-        expect(parsed).toMatchObject({
-            schemaVersion: '1.0',
-            domain: 'acme.es',
-            scoreCard: { score: result.scoreCard.score }
-        });
-        expect(Array.isArray(parsed.remediations)).toBe(true);
-        expect(parsed.remediations.length).toBeGreaterThan(0);
+        // Al activar showRemediationPlan en Ajustes, todos los formatos incluyen el anexo.
+        saveSettings({ ...DEFAULT_SETTINGS, showRemediationPlan: true });
+        try {
+            expect(generateReportMarkdown()).toContain('Anexo: registros de corrección');
+            expect(generateReportHTML()).toContain('Anexo: registros de corrección');
+            const parsed = JSON.parse(generateReportJSON());
+            expect(parsed).toMatchObject({
+                schemaVersion: '1.0',
+                domain: 'acme.es',
+                scoreCard: { score: result.scoreCard.score }
+            });
+            expect(Array.isArray(parsed.remediations)).toBe(true);
+            expect(parsed.remediations.length).toBeGreaterThan(0);
+        } finally {
+            saveSettings({ ...DEFAULT_SETTINGS });
+        }
+    });
+
+    it('pinta RDAP en cabecera, FIPS y verificación en MX, herramienta DMARC en resumen y Tech Stack en UI e informes', () => {
+        const result = analyze(
+            [
+                { priority: 10, host: 'aspmx.l.google.com', ttl: 3600 },
+                { priority: 20, host: '4tpefj55u76c.fips.mail-manager-smtp.us-east-1.on.aws', ttl: 3600 },
+                { priority: 32767, host: 'ms24241164.msv1.invalid', ttl: 3600 }
+            ],
+            'v=spf1 include:_spf.google.com -all',
+            'v=DMARC1; p=reject; rua=mailto:d@dmarc.valimail.com',
+            {
+                domain: 'mail.sonatype.com',
+                dmarcOrgDomain: 'sonatype.com',
+                txtVerifications: [{ name: 'Okta', category: 'other', stack: 'identity_security', record: 'okta-verification=abc' }],
+                nsProvider: { name: 'Cloudflare', hint: null, ns: 'ns1.cloudflare.com' }
+            }
+        );
+        result.domainRdap = {
+            domain: 'sonatype.com',
+            registered: '2008-03-10T00:00:00Z',
+            expires: '2029-03-10T00:00:00Z',
+            ageDays: 6865,
+            ageYears: 18,
+            registrar: 'MarkMonitor Inc.',
+            corporateRegistrar: true,
+            locked: true
+        };
+        result.spfLookups = 1;
+        result.scoreCard = calculateScoreAndFindings(result);
+        renderResults('mail.sonatype.com', result);
+
+        const meta = document.getElementById('result-domain-meta');
+        expect(meta.hidden).toBe(false);
+        expect(meta.textContent).toContain('MarkMonitor Inc.');
+        expect(meta.textContent).toContain('Corporativo');
+        expect(meta.textContent).toContain('2008');
+        expect(meta.textContent).toContain('sonatype.com');
+
+        const dmarcTool = document.getElementById('summary-dmarc-tool');
+        expect(dmarcTool.hidden).toBe(false);
+        expect(dmarcTool.textContent).toContain('Valimail');
+
+        const mxBody = document.getElementById('mx-body');
+        expect(mxBody.textContent).toContain('Amazon SES Mail Manager');
+        expect(mxBody.textContent).toContain('FIPS');
+        expect(mxBody.textContent).toContain('Microsoft 365 · Verificación DNS');
+        expect(mxBody.querySelector('.mx-kb-btn')).toBeNull();
+        expect(document.getElementById('security-body').textContent).not.toContain('msv1.invalid');
+
+        const stackBody = document.getElementById('techstack-body');
+        expect(stackBody.textContent).toContain('Valimail');
+        expect(stackBody.textContent).toContain('Okta');
+        expect(stackBody.textContent).toContain('Cloudflare');
+
+        state.currentDomain = 'mail.sonatype.com';
+        state.currentResult = result;
+        const htmlOut = generateReportHTML();
+        expect(htmlOut).toContain('MarkMonitor Inc.');
+        expect(htmlOut).toContain('Valimail');
+        expect(htmlOut).toContain('Pila tecnológica detectada');
+        expect(htmlOut).toContain('FIPS');
+
+        const mdOut = generateReportMarkdown();
+        expect(mdOut).toContain('MarkMonitor Inc.');
+        expect(mdOut).toContain('Valimail');
+        expect(mdOut).toContain('## Pila tecnológica detectada');
+        expect(mdOut).toContain('FIPS');
     });
 });

@@ -2441,3 +2441,59 @@ span.tooltip-trigger.spf-tree-error { cursor: help; text-decoration: underline d
 [data-theme="light"] .modal__overlay {
     background: rgba(15, 23, 42, 0.45);
 }
+
+/* ===== v5.9: RDAP en cabecera, MX especiales (FIPS/verificación), herramienta DMARC y Tech Stack ===== */
+.result-header__meta {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin-top: 4px; font-size: 0.78rem; color: var(--text-secondary);
+}
+.domain-meta__item { display: inline-flex; align-items: center; gap: 5px; }
+.domain-meta__item--muted { color: var(--text-muted); }
+.domain-meta__sep { color: var(--text-muted); opacity: 0.6; }
+.domain-meta__corp { font-size: 0.68rem; padding: 1px 7px; }
+
+.summary-card__sub {
+    display: block; margin-top: 3px;
+    font-size: 0.73rem; font-weight: 600; color: var(--accent-violet);
+}
+
+.tag--verification {
+    background: rgba(100, 116, 139, 0.14);
+    color: var(--text-muted);
+    border: 1px dashed rgba(148, 163, 184, 0.35);
+}
+.mx-fips-badge {
+    font-size: 0.68rem; padding: 1px 7px; letter-spacing: 0.04em;
+}
+
+.techstack-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+}
+.techstack-group {
+    padding: 12px 14px; border-radius: var(--radius-sm);
+    background: rgba(15, 23, 42, 0.35); border: 1px solid var(--border);
+}
+.techstack-group__title {
+    margin: 0 0 10px; font-size: 0.75rem; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent-violet);
+}
+.techstack-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.techstack-item {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; flex-wrap: wrap; padding: 6px 8px; border-radius: 6px;
+    background: rgba(99, 102, 241, 0.05); border: 1px solid rgba(99, 102, 241, 0.12);
+}
+.techstack-item__name { font-size: 0.82rem; font-weight: 600; color: var(--text-primary); }
+.techstack-item__possible { font-weight: 400; font-size: 0.74rem; color: var(--text-muted); }
+.techstack-item__flag { font-size: 0.66rem; padding: 1px 6px; margin-left: 4px; }
+.techstack-item__sources { display: flex; gap: 4px; flex-wrap: wrap; }
+.techstack-src {
+    font-family: var(--font-mono); font-size: 0.68rem; font-weight: 600;
+    padding: 1px 6px; border-radius: 4px;
+    background: rgba(99, 102, 241, 0.12); color: var(--text-secondary);
+}
+
+[data-theme="light"] .techstack-group { background: #f1f5f9; }
+[data-theme="light"] .techstack-item { background: #ffffff; border-color: rgba(99, 102, 241, 0.18); }
+[data-theme="light"] .techstack-src { background: #eef2ff; color: #334155; }

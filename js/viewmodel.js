@@ -5,7 +5,7 @@
 
 import { translations } from './i18n.js';
 import { isDnssecValidated, analyzeDKIMRecord, parseTLSARecord } from './parsers.js';
-import { GRADE_CALIBRATION } from './analyzer.js';
+import { GRADE_CALIBRATION, isVerificationMx } from './analyzer.js';
 import { NEW_DOMAIN_DAYS } from './rdap.js';
 import { assessLookalikeRisk } from './lookalike.js';
 import { assessSpoofing, assessLikelyAttacks } from './attacks.js';
@@ -88,10 +88,11 @@ function resolveInboundFilter(result, t) {
     // dónde salió el proveedor: se muestra como antes.
     if (!Array.isArray(result.mxRecords) || typeof src === 'string') return fromProvider;
     if (src && src.key === 'evidence_mx') return fromProvider;
-    if (!result.mxRecords.length || result.nullMx) {
+    const routable = result.mxRecords.filter(r => !isVerificationMx(r.host, result.domain || '', result.dmarcOrgDomain || null));
+    if (!routable.length || result.nullMx) {
         return { name: t.transport_not_applicable, source: result.nullMx ? 'Null MX (RFC 7505)' : t.no_mx_records };
     }
-    const mx = [...result.mxRecords].sort((a, b) => a.priority - b.priority)[0];
+    const mx = [...routable].sort((a, b) => a.priority - b.priority)[0];
     const own = ((result.inboundFilter && result.inboundFilter.ownMx) || []).includes(mx.host);
     return { name: own ? t.inbound_filter_own : t.unidentified_provider, source: `${t.evidence_mx} ${mx.host}` };
 }
@@ -745,6 +746,41 @@ export function spoofingView(result, domain, t) {
         example: open ? fillVars(t.spoof_example, vars) : '',
         limit: open ? t.spoof_limit_open : '',
         fix: fixKey ? fillVars(t[fixKey], vars) : ''
+    };
+}
+
+/**
+ * Resumen traducido del RDAP del dominio principal para la cabecera y los informes.
+ * Devuelve null si no hay ningún dato útil (ccTLDs sin RDAP o consulta pendiente).
+ */
+export function domainRdapView(rdap, domain, t, locale = 'es-ES') {
+    if (!rdap || (!rdap.registered && !rdap.registrar && !rdap.expires)) return null;
+    let registeredText = '';
+    if (rdap.registered) {
+        const year = new Date(rdap.registered).getUTCFullYear();
+        if (typeof rdap.ageYears === 'number' && rdap.ageYears >= 1) {
+            const key = rdap.ageYears === 1 ? 'rdap_registered_year_one' : 'rdap_registered_years';
+            registeredText = fillVars(t[key], { year, years: rdap.ageYears });
+        } else if (typeof rdap.ageDays === 'number') {
+            const date = new Date(rdap.registered).toLocaleDateString(locale);
+            registeredText = fillVars(t.rdap_registered_days, { date, ago: daysAgoText(t, rdap.ageDays) });
+        } else {
+            registeredText = fillVars(t.rdap_registered_only_year, { year });
+        }
+    }
+    const expiresText = rdap.expires
+        ? fillVars(t.rdap_expires_year, { year: new Date(rdap.expires).getUTCFullYear() })
+        : '';
+    const cleanDomain = String(domain || '').toLowerCase();
+    const parentNote = rdap.domain && cleanDomain && rdap.domain !== cleanDomain
+        ? fillVars(t.rdap_parent_note, { domain: rdap.domain })
+        : '';
+    return {
+        registrar: rdap.registrar || null,
+        corporate: !!rdap.corporateRegistrar,
+        registeredText,
+        expiresText,
+        parentNote
     };
 }
 

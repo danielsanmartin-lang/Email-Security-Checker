@@ -3,6 +3,90 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/)
 y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [5.9.0] - 2026-12-26
+
+Inteligencia comercial más rica antes de hablar con un cliente: mapa consolidado de pila
+tecnológica, contexto RDAP del propio dominio, herramientas de gestión DMARC destacadas,
+soporte de MX especiales (Amazon SES Mail Manager FIPS y registros de verificación), Plan de
+remediación opcional (desactivado por defecto) y base de conocimiento `KB 3.7.1` validada en vivo
+contra 14 dominios reales.
+
+### Añadido
+
+- **Panel consolidado de Pila tecnológica (Tech Stack)** (`js/techStack.js`,
+  `js/ui/techStackPanel.js`): agrupa y deduplica los proveedores detectados en 6 áreas de negocio
+  (*Seguridad de correo*, *Plataforma de correo*, *Identidad y seguridad*, *Colaboración*,
+  *CRM / Marketing* y *Cloud / Infraestructura*) con sus señales de origen (`mx`, `mx_verify`,
+  `mailbox`, `spf`, `txt`, `seg`, `ices`, `dmarc_rua`, `tls_rpt`, `awareness`, `sso`, `dns_idp`,
+  `ns`). Incluido al final de la vista y en las exportaciones HTML/PDF/Word/Docs, Markdown y JSON.
+- **Contexto RDAP del dominio auditado** (`js/rdap.js`, `#result-domain-meta`): registrador,
+  insignia de registrador corporativo de protección de marca (MarkMonitor, CSC, Com Laude,
+  SafeNames, Ascio…), año/antigüedad de registro y fecha de caducidad. Incluido en los informes
+  exportados y documentado en la nota de privacidad.
+- **Herramientas de gestión DMARC destacadas** (`detectDmarcTools`, `#summary-dmarc-tool`):
+  identifica y resalta gestores DMARC (Valimail, Dmarcian, Red Sift OnDMARC, EasyDMARC,
+  PowerDMARC, Cisco Domain Protection, Trend Micro, Cloudflare, etc.) en el resumen y en los
+  informes exportados.
+- **Soporte de MX especiales** (`KB.mx`, `js/ui/mxPanel.js`):
+  - **Amazon SES Mail Manager** (`*.mail-manager-smtp.*` en `.on.aws`, `.amazonaws.com`, `.eu`,
+    `.cn`) con insignia visual **`FIPS`** cuando incluye `.fips.`.
+  - **MX de verificación no enrutables** (`*.msv1.invalid`, `pamx1.hotmail.com`, `*.invalid`)
+    clasificados como `type: 'verification'` y excluidos de filtrado, bypass de SEG, DANE, IP, RBL
+    y cobertura MTA-STS.
+- **Ataques más probables ampliados** (`js/attacks.js`): añade bypass de SEG (`high`), takeover
+  de subdominio confirmado (`high`), subdominios de correo suplantables (`medium`), SPF PermError
+  (`medium`) y nuevos señuelos B2B (ITSM, RRHH, DevOps y colaboración ampliada).
+- **Base de conocimiento `KB 3.7.1`** (`js/knowledge.js`, `js/rdap.js`, `js/awarenessDetector.js`):
+  - MX ICES: `cf-emailsecurity.net` (Cloudflare Email Security / Area 1).
+  - DMARC RUA: `dmp.cisco.com` (Cisco Domain Protection), `vali.email` (Valimail),
+    `tmes.trendmicro.` / `trendmicro.com` (Trend Micro).
+  - TLS-RPT: añadidos `dmarcian.com`, `easydmarc.com`, `ondmarc.com`, `powerdmarc.com`,
+    `uriports.com`, `dmarc-reports.cloudflare.net`, `vali.email`, `dmarcanalyzer.com`,
+    `sendmarc.com`, `dmarcly.com` y `dmp.cisco.com`.
+  - SPF: `exacttarget.com` (Salesforce Marketing Cloud), `qualtrics.com`, `mcsv.net` (Mailchimp
+    generalizado), `stspg-customer.com` (Atlassian Statuspage) y `avature.net` (Avature).
+  - NS empresariales: `akam.net` (Akamai Edge DNS), `googledomains.com` (Google Cloud DNS),
+    `foundationdns.` (Cloudflare), `nsone.net` (IBM NS1 Connect), `f5cloudservices.com`,
+    `ultradns.`, `cscdns.` y `azure-dns.net/.org/.info`.
+  - Más de 40 verificaciones TXT B2B (`zoom_verify_`, MongoDB, Infoblox, Jamf, TeamViewer,
+    HashiCorp, VMware Cloud, Autodesk, Dynamics 365, SFMC, HackerOne, Cursor, Sage Intacct,
+    `atlassian-sending-domain-verification`, `psm.knowbe4.com`, `sosafe-domain-verification`,
+    Atlassian Statuspage, Twilio Segment, Pendo, GoTo/LogMeIn, etc.) y `'ascio'` en registradores
+    corporativos.
+
+### Cambiado
+
+- **Plan de remediación opcional (opt-in)**: `showRemediationPlan` pasa a estar desactivado por
+  defecto en Ajustes; cuando está apagado se ocultan `#panel-remediation` y `#nav-remediation-pill`
+  y se omite el anexo de remediación de todas las exportaciones (HTML/PDF/Word/Docs, Markdown y
+  JSON).
+- **Refinamiento del mapa de Tech Stack** (`js/techStack.js`):
+  - Los SEGs fuera de ruta (solo en SPF o TXT, p. ej. Forcepoint sin estar en el MX) se etiquetan
+    con su señal real (`spf`/`txt`) en lugar de `seg` entrante.
+  - Se excluye el ruido genérico de `google-site-verification` y `apple-domain-verification` de
+    `cloud_infra`.
+  - Se unifican alias de proveedores entre Awareness, DMARC RUA, SEG y TXT (`KnowBe4`,
+    `Trend Micro Email Security`, Proofpoint, Cofense, Barracuda, SafeTitan).
+- **Señuelo `Figma`**: movido de `lure_devops` a `lure_collab` en `js/attacks.js`.
+
+### Corregido
+
+- **Falso `hybrid` en `mailHosting.js` con `autodiscover` tras CDN**: cuando todas las IPs de
+  `autodiscover` pertenecen a un ASN de CDN (p. ej. `wc.shopify.com` tras Cloudflare), ya no se
+  suma `autodiscover_own_domain`.
+- **Google Workspace detrás de un SEG**: `mailHosting.js` valora `dkim_google` (`google._domainkey`,
+  peso `0.8`), evitando veredictos `undetermined` en dominios como `salesforce.com` y
+  `atlassian.com`.
+- **Includes SPF propios con guion bajo (`_`)**: `validHost` en `js/analyzer.js` permite `_` para
+  reconocer `_spf.*` y `_countries.*` como marca propia (`sameBrand: true`).
+- **Prioridad de IdP reconocido** (`js/identity.js`, `js/techStack.js`): cuando coexisten varios
+  `DirectFedAuthUrl`, se prioriza un proveedor identificado frente a un host `unknown`, y el Tech
+  Stack omite hosts desconocidos sin nombre si ya hay un IdP reconocido.
+- **Sin falsos positivos de `subdomain_takeover`** (`js/attacks.js`): exige `takeoverProvider`
+  confirmado para evitar falsos `HIGH` en CNAMEs colgados no reclamables (AWS ALB, Tableau).
+- **Precedencia de reenvío/parking en `lookalike.js`**: `MX_PARKING` y `MX_FORWARDING` se evalúan
+  antes que `identifyMX(...).type === 'provider'`.
+
 ## [5.8.0] - 2026-12-25
 
 Mayor precisión DNS/RFC, TTLs visibles en todos los registros, panel en vivo de Plan de

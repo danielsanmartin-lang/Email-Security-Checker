@@ -547,7 +547,8 @@ export function init() {
         const toolInputs = {
             showDmarcReportViewer: document.getElementById('settings-tool-rua'),
             showDkimSelector: document.getElementById('settings-tool-dkim'),
-            showHeaderAnalyzer: document.getElementById('settings-tool-headers')
+            showHeaderAnalyzer: document.getElementById('settings-tool-headers'),
+            showRemediationPlan: document.getElementById('settings-tool-remediation')
         };
         const statusEl = document.getElementById('settings-status');
         const refreshBtn = document.getElementById('settings-refresh');
@@ -607,7 +608,8 @@ export function init() {
                 fingerprintsUrl: fingerprintsUrl.value.trim(),
                 showDmarcReportViewer: !!toolInputs.showDmarcReportViewer?.checked,
                 showDkimSelector: !!toolInputs.showDkimSelector?.checked,
-                showHeaderAnalyzer: !!toolInputs.showHeaderAnalyzer?.checked
+                showHeaderAnalyzer: !!toolInputs.showHeaderAnalyzer?.checked,
+                showRemediationPlan: !!toolInputs.showRemediationPlan?.checked
             });
             // Las herramientas aparecen o desaparecen al instante: sin recargar.
             applyToolVisibility();

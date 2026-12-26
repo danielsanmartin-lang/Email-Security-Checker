@@ -118,4 +118,70 @@ describe('assessLikelyAttacks', () => {
         expect(assessLikelyAttacks(withDmarc('v=DMARC1; p=reject')).items).toEqual([]);
         expect(assessLikelyAttacks(null)).toEqual({ items: [], pendingLookalikes: false });
     });
+
+    it('añade bypass de SEG (alta), subdomain takeover confirmado (alta) y omite wildcard_saas', () => {
+        const r = analyze(
+            [{ priority: 10, host: 'mxa.pphosted.com' }, { priority: 20, host: 'acme-com.mail.protection.outlook.com' }],
+            'v=spf1 -all',
+            'v=DMARC1; p=reject',
+            { domain: 'acme.com' }
+        );
+        r.lookalikeResult = { checked: 5, found: [], unresolved: 0 };
+        r.mailSubdomains = {
+            ctNames: 3, checked: 3, unresolved: 0,
+            found: [
+                { name: 'shop.acme.com', sends: false, receives: false, cname: 'acme.myshopify.com', danglingCname: true, takeoverProvider: 'Shopify', takeoverState: 'dangling' },
+                { name: 'dl-staging.acme.com', sends: false, receives: false, cname: 'alb-123456.us-west-1.elb.amazonaws.com', danglingCname: true, takeoverProvider: null, takeoverState: 'dangling' },
+                { name: 'docs.acme.com', sends: false, receives: false, cname: 'acme.github.io', danglingCname: false, takeoverProvider: 'GitHub Pages', takeoverState: 'wildcard_saas' }
+            ]
+        };
+        const out = assessLikelyAttacks(r);
+        expect(ids(out)).toEqual(['seg_bypass:high', 'subdomain_takeover:high', 'm365_phish:high']);
+        expect(out.items[0].vars.hosts).toEqual(['acme-com.mail.protection.outlook.com']);
+        expect(out.items[1].vars.subdomains).toEqual(['shop.acme.com']);
+        expect(out.items[1].evidence[0].vars.targets).toEqual(['acme.myshopify.com']);
+    });
+
+    it('detecta subdominios con correo suplantables sin duplicar si el raíz ya lo es', () => {
+        const protectedRoot = withDmarc('v=DMARC1; p=reject');
+        protectedRoot.mailSubdomains = {
+            ctNames: 2, checked: 1, unresolved: 0,
+            found: [{ name: 'news.acme.com', sends: true, receives: false, policy: 'none', spoofable: true }]
+        };
+        expect(ids(assessLikelyAttacks(protectedRoot))).toContain('spoof_mail_subdomain:medium');
+
+        const openRoot = withDmarc('v=DMARC1; p=none');
+        openRoot.mailSubdomains = protectedRoot.mailSubdomains;
+        expect(ids(assessLikelyAttacks(openRoot))).toContain('spoof_domain:high');
+        expect(ids(assessLikelyAttacks(openRoot))).not.toContain('spoof_mail_subdomain:medium');
+    });
+
+    it('detecta SPF PermError (múltiple, sintaxis, include roto, >2 voids, >10 lookups)', () => {
+        const multi = withDmarc('v=DMARC1; p=reject', { spfData: { record: 'v=spf1 -all', records: ['v=spf1 -all', 'v=spf1 ~all'], multiple: true } });
+        expect(assessLikelyAttacks(multi).items.find(i => i.id === 'spf_permerror').evidence[0].key).toBe('spf_permerror_multiple');
+
+        const syntax = analyze([{ priority: 10, host: 'mx.acme.com' }], 'v=spf1 inclde:x.com -all', 'v=DMARC1; p=reject', { domain: 'acme.com' });
+        expect(assessLikelyAttacks(syntax).items.find(i => i.id === 'spf_permerror').evidence[0].key).toBe('spf_permerror_syntax');
+
+        const broken = withDmarc('v=DMARC1; p=reject');
+        broken.spfTree = { domain: 'acme.com', lookups: 1, children: [{ type: 'include', target: 'dead.example', tree: { domain: 'dead.example', lookups: 0, error: 'no_spf_record', children: [] } }] };
+        expect(assessLikelyAttacks(broken).items.find(i => i.id === 'spf_permerror').evidence[0].key).toBe('spf_permerror_broken');
+
+        const voids = withDmarc('v=DMARC1; p=reject');
+        voids.spfTree = { domain: 'acme.com', lookups: 3, children: [{ type: 'a', target: 'a.x', void: true }, { type: 'a', target: 'b.x', void: true }, { type: 'a', target: 'c.x', void: true }] };
+        expect(assessLikelyAttacks(voids).items.find(i => i.id === 'spf_permerror').evidence[0].key).toBe('spf_permerror_voids');
+
+        const over = withDmarc('v=DMARC1; p=reject');
+        over.spfLookups = 12;
+        expect(assessLikelyAttacks(over).items.find(i => i.id === 'spf_permerror').evidence[0].key).toBe('spf_permerror_lookups');
+    });
+
+    it('añade los nuevos señuelos B2B (ITSM, RRHH, DevOps y colaboración ampliada)', () => {
+        const r = withDmarc('v=DMARC1; p=reject', {
+            txtVerifications: [{ name: 'ServiceNow' }, { name: 'Workday' }, { name: 'GitHub' }, { name: 'Linear' }]
+        });
+        expect(ids(assessLikelyAttacks(r))).toEqual([
+            'lure_collab:medium', 'lure_itsm:medium', 'lure_hr:medium', 'lure_devops:medium'
+        ]);
+    });
 });

@@ -43,7 +43,18 @@ export function renderMxPanel(domain, result) {
     } else {
         mxBody.innerHTML = html`${result.mxRecords.map(mx => {
             const id = identifyMX(mx.host, domain, orgDomain);
-            const tagClass = id.type === 'provider' ? 'tag--provider' : id.type === 'seg' ? 'tag--seg' : id.type === 'ices' ? 'tag--ices' : 'tag--unknown';
+            const tagClass = id.type === 'provider' ? 'tag--provider'
+                : id.type === 'seg' ? 'tag--seg'
+                    : id.type === 'ices' ? 'tag--ices'
+                        : id.type === 'verification' ? 'tag--verification'
+                            : 'tag--unknown';
+            const tagLabel = id.type === 'verification'
+                ? (id.vendor ? `${id.vendor} · ${t.mx_verification_label}` : t.mx_verification_label)
+                : id.name;
+            const tagTitle = id.type === 'verification' ? html` title="${t.mx_verification_hint}"` : raw('');
+            const fipsBadge = id.fips
+                ? html`<span class="tag tag--ices mx-fips-badge" title="${t.mx_fips_hint}">FIPS</span>`
+                : raw('');
             const classifyBtn = id.type === 'unknown' && id.external
                 ? html`<button type="button" class="mx-kb-btn" data-kb-domain="${id.name}" data-kb-list="mx" title="${t.add_to_db_tooltip}" aria-label="${t.add_to_db_tooltip}: ${id.name}">${t.mx_classify_btn}</button>`
                 : raw('');
@@ -66,7 +77,8 @@ export function renderMxPanel(domain, result) {
                     <span class="mx-record__priority">${String(mx.priority)}</span>
                     <span class="mx-record__host">${mx.host}</span>
                     ${ttlBadge}
-                    <span class="mx-record__tag ${raw(tagClass)}">${id.name}</span>
+                    ${fipsBadge}
+                    <span class="mx-record__tag ${raw(tagClass)}"${tagTitle}>${tagLabel}</span>
                     ${classifyBtn}
                 </div>
                 ${metaHtml}

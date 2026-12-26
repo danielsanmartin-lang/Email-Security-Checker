@@ -448,6 +448,7 @@
                         <span class="result-header__timestamp" id="result-timestamp"></span>
                         <span class="result-header__bg-note" id="bg-scan-indicator" data-i18n="bg_scan_pending" hidden>Escaneando módulos en segundo plano…</span>
                     </div>
+                    <div class="result-header__meta" id="result-domain-meta" hidden></div>
                     <p class="result-header__subtitle" data-i18n="dns_tech_report">🔍 Reporte Técnico de DNS</p>
                     <p class="result-header__pending-warn" id="export-pending-note" data-i18n="export_bg_pending_warn" hidden>Nota: el informe se exportó mientras seguían activos análisis en segundo plano.</p>
                 </div>
@@ -608,6 +609,7 @@
                     <div class="summary-card__content">
                         <span class="summary-card__label" data-i18n="summary_dmarc">Política DMARC</span>
                         <span class="summary-card__value" id="summary-dmarc-value">—</span>
+                        <span class="summary-card__sub" id="summary-dmarc-tool" hidden></span>
                     </div>
                 </div>
                 <div class="summary-card" id="summary-services">
@@ -638,7 +640,8 @@
                 <button type="button" class="panel-nav__pill" data-scroll-panel="panel-dkim" data-i18n="nav_dkim">DKIM</button>
                 <button type="button" class="panel-nav__pill" data-scroll-panel="panel-reputation" data-i18n="nav_rbl">RBL</button>
                 <button type="button" class="panel-nav__pill" data-scroll-panel="panel-advanced-dns" data-i18n="nav_adv_dns">DNS avanzado</button>
-                <button type="button" class="panel-nav__pill" data-scroll-panel="panel-remediation" data-i18n="nav_remediation">Remediación</button>
+                <button type="button" class="panel-nav__pill" data-scroll-panel="panel-techstack" data-i18n="nav_techstack">Tech Stack</button>
+                <button type="button" class="panel-nav__pill" id="nav-remediation-pill" data-scroll-panel="panel-remediation" data-i18n="nav_remediation">Remediación</button>
             </nav>
 
             <!-- Detailed Panels -->
@@ -958,6 +961,27 @@
                     </div>
                 </div>
 
+                <!-- Consolidated Tech Stack Panel -->
+                <div class="panel panel--full" id="panel-techstack">
+                    <div class="panel__header">
+                        <div class="panel__title-row">
+                            <div class="panel__icon panel__icon--provider">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polygon points="12 2 2 7 12 12 22 7 12 2" />
+                                    <polyline points="2 17 12 22 22 17" />
+                                    <polyline points="2 12 12 17 22 12" />
+                                </svg>
+                            </div>
+                            <h3 class="panel__title" data-i18n="panel_techstack_title">Pila tecnológica detectada</h3>
+                        </div>
+                        <span class="panel__badge" id="techstack-badge"></span>
+                    </div>
+                    <div class="panel__body" id="techstack-body">
+                        <!-- Consolidated Tech Stack rendered here -->
+                    </div>
+                </div>
+
                 <!-- Live Remediation Plan Panel -->
                 <div class="panel panel--full" id="panel-remediation">
                     <div class="panel__header">
@@ -1070,6 +1094,10 @@
                             <input type="checkbox" id="settings-tool-headers">
                             <span data-i18n="settings_tool_headers">Analizador de cabeceras de correo</span>
                         </label>
+                        <label class="form-check">
+                            <input type="checkbox" id="settings-tool-remediation">
+                            <span data-i18n="settings_tool_remediation">Plan de remediación (panel y anexo en informes)</span>
+                        </label>
                     </fieldset>
                     <div class="form-group">
                         <label for="settings-fingerprints-url" data-i18n="settings_fingerprints">URL de firmas de awareness (JSON)</label>
@@ -1172,7 +1200,7 @@
                     <li data-i18n="privacy_sent_dns"><strong>DNS:</strong> Google por defecto, con Cloudflare y Quad9 de respaldo. Puedes elegir otro en Ajustes.</li>
                     <li data-i18n="privacy_sent_ms"><strong>Microsoft:</strong> para saber si el dominio usa Microsoft 365. Se puede apagar.</li>
                     <li data-i18n="privacy_sent_own"><strong>El servicio propio de la app, en Cloudflare:</strong> pregunta a Microsoft y a los registros de certificados. No registra las consultas; guarda la respuesta de cada dominio hasta 24 horas, sin asociarla a ti, y usa tu IP un momento para limitar el abuso. Se puede apagar.</li>
-                    <li data-i18n="privacy_sent_ct"><strong>crt.sh y Certspotter</strong> (certificados públicos), y <strong>la IANA y el registro de cada extensión</strong> (fecha de alta de dominios parecidos).</li>
+                    <li data-i18n="privacy_sent_ct"><strong>crt.sh y Certspotter</strong> (certificados públicos), y <strong>la IANA y el registro de cada extensión</strong> (RDAP del dominio auditado y fecha de alta de dominios parecidos).</li>
                     <li data-i18n="privacy_sent_bimi"><strong>El servidor del logotipo BIMI</strong>, que a veces es el de la empresa analizada. Se puede apagar.</li>
                     <li data-i18n="privacy_sent_host"><strong>GitHub Pages</strong>, que aloja esta página.</li>
                 </ul>

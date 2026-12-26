@@ -40,7 +40,7 @@ export const AWARENESS_FINGERPRINTS = {
         mxHint: null,
         dmarcRuaHint: null,
         crtPatterns: ['knowbe4.com'],
-        txtPatterns: ['knowbe4-site-verification', 'knowbe4-domain-verification'],
+        txtPatterns: ['knowbe4-site-verification', 'knowbe4-domain-verification', 'psm.knowbe4.com'],
         cnameSubdomains: ['click', 'track', 'training', 'phishtest'],
         weights: {
             spfInclude: 0.9,
@@ -443,13 +443,14 @@ export const AWARENESS_FINGERPRINTS = {
         mxHint: null,
         dmarcRuaHint: null,
         crtPatterns: ['sosafe-awareness.com', 'sosafe.de'],
-        txtPatterns: [],
+        txtPatterns: ['sosafe-domain-verification'],
         cnameSubdomains: ['click', 'track', 'training', 'phish'],
         weights: {
             spfInclude: 0.8,
             infraDomain: 0.6,
             dkim: 0.8,
             crt: 0.4,
+            txtVerify: 0.85,
             cname: 0.9,
         },
         notes: 'Líder europeo en awareness con fuerte presencia DACH.',
@@ -1295,9 +1296,14 @@ export async function detectAwarenessVendors(domain, opts = {}) {
             });
         }
 
-        // 7l. TXT Verification Tokens
+        // 7l. TXT Verification Tokens (los patrones que ya figuran en spfIncludes solo se
+        // buscan fuera de v=spf1 para atrapar TXT sueltos mal pegados sin contarlos dos veces)
+        const nonSpfTxts = rootTxts.filter(t => !/^v=spf1(?:\s|$)/i.test(t.trim()));
         for (const pat of (fp.txtPatterns || [])) {
-            if (rootTxts.some(t => t.toLowerCase().includes(pat.toLowerCase()))) {
+            const patLower = pat.toLowerCase();
+            const overlapsSpf = (fp.spfIncludes || []).some(inc => inc.toLowerCase().includes(patLower));
+            const pool = overlapsSpf ? nonSpfTxts : rootTxts;
+            if (pool.some(t => t.toLowerCase().includes(patLower))) {
                 evidence.push({ signal: 'txt_verify', value: pat, weight: w.txtVerify ?? 0.85 });
             }
         }

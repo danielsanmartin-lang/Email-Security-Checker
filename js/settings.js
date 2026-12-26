@@ -43,20 +43,21 @@ export const DEFAULT_SETTINGS = {
     // URL de un JSON de fingerprints de awareness para mantener las firmas al día.
     fingerprintsUrl: '',
 
-    // Herramientas avanzadas, APAGADAS por defecto: las tres exigen algo que solo
-    // tiene quien administra la infra de correo del dominio (los informes agregados,
-    // el nombre del selector DKIM, una muestra de correo). Enseñárselas a todo el
-    // mundo solo añade ruido a la pantalla principal.
+    // Herramientas avanzadas, APAGADAS por defecto: pensadas para auditorías técnicas o
+    // administración del dominio (informes RUA, selector DKIM manual, cabeceras de correo y
+    // registros de remediación). Apagarlas mantiene la vista principal enfocada en perfilado.
     showDmarcReportViewer: false,  // visor de informes DMARC (RUA)
     showDkimSelector: false,       // campo de selector DKIM en el buscador
-    showHeaderAnalyzer: false      // analizador de cabeceras de correo
+    showHeaderAnalyzer: false,     // analizador de cabeceras de correo
+    showRemediationPlan: false     // panel en vivo y anexo de remediación en informes
 };
 
 // Herramienta → contenedores del DOM que se muestran u ocultan con ella.
 export const ADVANCED_TOOLS = [
     { setting: 'showDmarcReportViewer', elements: ['rua-section'] },
     { setting: 'showDkimSelector', elements: ['dkim-toggle-container', 'dkim-collapsible'] },
-    { setting: 'showHeaderAnalyzer', elements: ['awareness-header-tool'] }
+    { setting: 'showHeaderAnalyzer', elements: ['awareness-header-tool'] },
+    { setting: 'showRemediationPlan', elements: ['panel-remediation', 'nav-remediation-pill'] }
 ];
 
 // Resolvers conocidos. `headers` es lo que exige cada uno para responder: Google y

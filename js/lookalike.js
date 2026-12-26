@@ -434,14 +434,16 @@ const SPF_FORWARDING = [
     /^spf\.forwardemail\.net$/
 ];
 
-/** Qué hace el MX de un parecido: buzones en un proveedor, reenvío, aparcamiento o servidor. */
+/** Qué hace el MX de un parecido: aparcamiento, reenvío, buzones en un proveedor o servidor. */
 export function lookalikeMxProfile(mx = [], domain = '') {
     const hosts = mx.map(norm).filter(isDeliverableMx);
-    const provider = hosts.map(h => identifyMX(h, domain)).find(id => id.type === 'provider');
-    if (provider) return { kind: 'mailbox', provider: provider.name };
     const all = (patterns) => hosts.length > 0 && hosts.every(h => patterns.some(re => re.test(h)));
+    // Aparcamiento y reenvío van ANTES de identifyMX: servicios como Cloudflare Email Routing,
+    // ImprovMX o Forward Email están en KB.mx como proveedor, pero solo reenvían (no tienen buzón).
     if (all(MX_PARKING)) return { kind: 'parking' };
     if (all(MX_FORWARDING)) return { kind: 'forwarding' };
+    const provider = hosts.map(h => identifyMX(h, domain)).find(id => id.type === 'provider');
+    if (provider) return { kind: 'mailbox', provider: provider.name };
     return { kind: 'server' };
 }
 

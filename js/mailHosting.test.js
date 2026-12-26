@@ -139,6 +139,20 @@ describe('classifyMailHosting — reglas negativas (falsos positivos que NO debe
         expect(r.notes.map(n => n.key)).toContain('cdn_asn');
     });
 
+    it('un CNAME propio de autodiscover detrás de un CDN no fabrica un híbrido fantasma', () => {
+        const r = classifyMailHosting({
+            domain: 'ejemplo.com',
+            mxIds: [{ host: 'aspmx.l.google.com', type: 'provider', name: 'Google Workspace' }],
+            googleDkim: true,
+            autodiscover: { cname: 'wc.ejemplo.com', ips: ['104.16.1.1'], status: 'ok' },
+            ipIntel: { '104.16.1.1': { ip: '104.16.1.1', asn: '13335', asName: 'CLOUDFLARENET', ptr: null } }
+        });
+        expect(r.kind).toBe('cloud');
+        expect(r.platform).toBe('google');
+        expect(r.evidence.some(e => e.signal === 'autodiscover_own_domain')).toBe(false);
+        expect(r.notes.map(n => n.key)).toContain('cdn_asn');
+    });
+
     it('un ASN de hiperescalar por sí solo no basta para afirmar nube', () => {
         // AS8075 cubre Exchange Online y también las VM de Azure donde alguien corre
         // su propio Exchange: el peso está por debajo del umbral a propósito.
@@ -234,9 +248,12 @@ describe('classifyMailHosting — otros casos', () => {
         expect(classifyMailHosting().kind).toBe('undetermined');
     });
 
-    it('google._domainkey fija la plataforma cuando no hay nada más', () => {
-        const r = classifyMailHosting({ domain: 'ejemplo.com', googleDkim: true });
+    it('google._domainkey confirma buzones en Google Workspace (nube) incluso detrás de un SEG', () => {
+        const r = classifyMailHosting({ domain: 'ejemplo.com', googleDkim: true, segFronting: true });
         expect(r.platform).toBe('google');
+        expect(r.kind).toBe('cloud');
+        expect(r.confidence).toBe(0.8);
+        expect(r.evidence).toEqual([{ signal: 'dkim_google', value: 'google._domainkey', weight: 0.8 }]);
     });
 });
 
